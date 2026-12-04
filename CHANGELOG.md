@@ -18,7 +18,7 @@ First release, for Minecraft 1.20.1 (Forge, Fabric), 1.21.1 and 26.3 (Forge, Fab
 - Diagnosis of failures that do not come from the saved data: the vanilla disconnect is kept and a report names the suspected mod.
 - Recurring issues: a part set aside at every join becomes one record, operators are told once per server start, and the record closes by itself once the part loads again.
 - `/pdrescue` commands to list, show, restore, dismiss and export rescues. A restore never gives an entry twice.
-- `config/playerdatarescue.json`: a master switch, the player and operator messages, the command permission level, incident retention, the `.dat_old` fallback, rescue of placement failures, the recurring threshold and full stack traces in the log.
+- `config/playerdatarescue.json`: a master switch, the player and operator messages, the command permission level, incident retention, the `.dat_old` fallback (1.20.1 only; later versions read it themselves), rescue of placement failures, the recurring threshold and full stack traces in the log.
 
 ### Known limitations
 
