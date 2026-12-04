@@ -18,7 +18,7 @@ Couldn't place player in world
 <player> lost connection: Invalid player data
 ```
 
-The usual fix is to delete the player's file in `playerdata`, which wipes their inventory, ender chest and position.
+The usual fix is to delete the player's file in `playerdata` (`players/data` on 26.3), which wipes their inventory, ender chest and position.
 
 A save truncated after a crash fails differently. On 1.20.1 the player starts from scratch, and the next saves replace the broken file. On 1.21.1 and 26.3 the game tries `<uuid>.dat_old` first.
 
