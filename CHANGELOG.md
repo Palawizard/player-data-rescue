@@ -4,4 +4,25 @@ All notable changes to Player Data Rescue are listed here. The format follows [K
 
 ## [Unreleased]
 
-Nothing released yet.
+## [0.1.0] - 2026-12-04
+
+First release, for Minecraft 1.20.1 (Forge, Fabric), 1.21.1 and 26.3 (Forge, Fabric, NeoForge).
+
+### Added
+
+- Rescue of a player whose saved data fails to load or to place them in the world ("Invalid player data"): the original files are backed up, every section and slot that still loads is kept, the parts that fail are set aside, and the player joins.
+- Fallback to `<uuid>.dat_old` when the player file is truncated or corrupted, and a fresh player when both files are unreadable, with the originals kept.
+- Singleplayer and LAN host support: the host's data in `level.dat` (1.20.1, 1.21.1) or in their own player file (26.3).
+- `report.txt` and `report.json` for each rescue, with the parts set aside, the errors and the suspected mods, and a message to online operators.
+- Diagnosis of failures that do not come from the saved data: the vanilla disconnect is kept and a report names the suspected mod.
+- Recurring issues: a part set aside at every join becomes one record, operators are told once per server start, and the record closes by itself once the part loads again.
+- `/pdrescue` commands to list, show, restore, dismiss and export rescues. A restore never gives an entry twice.
+- `config/playerdatarescue.json`: a master switch, the player and operator messages, the command permission level, incident retention, the `.dat_old` fallback, rescue of placement failures, the recurring threshold and full stack traces in the log.
+
+### Known limitations
+
+- Entries the game drops without any error (an item or an effect whose mod is gone, a vehicle of an unknown entity type, a NeoForge attachment that fails to decode) are not caught yet: the player joins and the entry is lost at the next save.
+- No NeoForge build for 1.20.1.
+
+[Unreleased]: https://github.com/Palawizard/player-data-rescue/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Palawizard/player-data-rescue/releases/tag/v0.1.0
