@@ -10,7 +10,7 @@ Player Data Rescue is a server-side mod for Forge, NeoForge and Fabric. When a p
 
 ## The problem
 
-After a mod is updated, removed or rolled back, a player's save can hold mod data that throws while it loads, for example a Forge capability or a Fabric mod's own key. A save can also be truncated after a crash. The server then refuses the player, and the log shows:
+After a mod is updated, removed or rolled back, a player's save can hold mod data that throws while it loads, for example a Forge capability or a Fabric mod's own key. The server then refuses the player, and the log shows:
 
 ```
 Couldn't place player in world
@@ -19,6 +19,8 @@ Couldn't place player in world
 ```
 
 The usual fix is to delete the player's file in `playerdata`, which wipes their inventory, ender chest and position.
+
+A save truncated after a crash fails differently. On 1.20.1 the player starts from scratch, and the next saves replace the broken file. On 1.21.1 and 26.3 the game tries `<uuid>.dat_old` first.
 
 ## What it does
 
