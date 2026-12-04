@@ -37,7 +37,7 @@ Server-side only: clients do not need it, and it also works in singleplayer. It 
 ## What it does not do
 
 - Some entries are dropped by the game itself without any error: an item or an effect whose mod is gone, a vehicle of an entity type that no longer exists, and on NeoForge an attachment that fails to decode. The player joins and the entry is lost. Version 0.1.0 does not see these entries yet; catching them is planned for a later version.
-- It does not repair chunks, entities or block entities, and it does not fix the other mod's bug: it keeps the player's data safe until that mod is fixed or removed.
+- It does not repair chunks, entities or block entities, and it does not fix the other mod's bug. It keeps the player's data safe until that mod is fixed or removed.
 - It does not repair a corrupted file byte by byte. It only falls back to `<uuid>.dat_old`.
 
 ## Installation
