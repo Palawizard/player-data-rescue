@@ -22,6 +22,7 @@ First release, for Minecraft 1.20.1 (Forge, Fabric), 1.21.1 and 26.3 (Forge, Fab
 ### Known limitations
 
 - Entries the game drops without any error (an item or an effect whose mod is gone, a vehicle of an unknown entity type, a NeoForge attachment that fails to decode) are not caught yet: the player joins and the entry is lost at the next save.
+- A vehicle that was set aside cannot be restored yet; its data is kept in the rescue folder for manual recovery.
 - No NeoForge build for 1.20.1.
 
 [Unreleased]: https://github.com/Palawizard/player-data-rescue/compare/v0.1.0...HEAD
