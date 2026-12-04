@@ -11,7 +11,7 @@ First release, for Minecraft 1.20.1 (Forge, Fabric), 1.21.1 and 26.3 (Forge, Fab
 ### Added
 
 - Rescue of a player whose saved data fails to load or to place them in the world ("Invalid player data"): the original files are backed up, every section and slot that still loads is kept, the parts that fail are set aside, and the player joins.
-- Fallback to `<uuid>.dat_old` when the player file is truncated or corrupted, and a fresh player when both files are unreadable, with the originals kept.
+- Fallback to `<uuid>.dat_old` when the player file is truncated or corrupted (done by the game itself on 1.21.1 and 26.3), and a fresh player when both files are unreadable, with the originals kept.
 - Singleplayer and LAN host support: the host's data in `level.dat` (1.20.1, 1.21.1) or in their own player file (26.3).
 - `report.txt` and `report.json` for each rescue, with the parts set aside, the errors and the suspected mods, and a message to online operators.
 - Diagnosis of failures that do not come from the saved data: the vanilla disconnect is kept and a report names the suspected mod.

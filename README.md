@@ -24,7 +24,7 @@ The usual fix is to delete the player's file in `playerdata`, which wipes their 
 
 - Backs up the player's file before touching anything.
 - Loads the player data section by section and inventories slot by slot, sets aside each part that fails with its error, and lets the player in with the rest.
-- Falls back to the previous save (`<uuid>.dat_old`) when the file is truncated or corrupted.
+- Falls back to the previous save (`<uuid>.dat_old`) when the file is truncated or corrupted. On 1.21.1 and 26.3 the game already does this, and the mod keeps both files and reports it.
 - Writes a plain-text and a JSON report that list what was set aside and the mods that most likely caused it, and tells online operators.
 - Restores the set-aside parts later with a command, for example once the missing mod is back. A restore never gives an item twice.
 - When the failure does not come from the saved data (a mod that fails on every login, even for a new player), it rescues nothing: the player is refused as before, and a diagnosis report names the likely mod.
@@ -51,7 +51,7 @@ Server-side only: clients do not need it, and it also works in singleplayer. It 
 2. Put it in the server's `mods` folder (in singleplayer, the client's `mods` folder).
 3. Start the server once to create `config/playerdatarescue.json`.
 
-Java 17 for 1.20.1, 21 for 1.21.1 and 25 for 26.3, as Minecraft itself requires. Other versions are listed in [docs/SUPPORT.md](docs/SUPPORT.md).
+Java 17 for 1.20.1, 21 for 1.21.1 and 25 for 26.3, as Minecraft itself requires. Support for more Minecraft versions is planned in [docs/SUPPORT.md](docs/SUPPORT.md).
 
 ## Usage
 
