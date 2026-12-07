@@ -6,6 +6,8 @@
 [![Loaders](https://img.shields.io/badge/Loaders-Forge%20%7C%20Fabric%20%7C%20NeoForge-2d6a4f)](docs/SUPPORT.md)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+![Chat after a rescue: the player's saved data failed to load, one part was set aside with restore and dismiss buttons, and the next step names the mod to update](https://cdn.modrinth.com/data/zjYsTx33/images/1c08cde29dcbfe506909a77526bb168128e219b8.png)
+
 Player Data Rescue is a server-side mod for Forge, NeoForge and Fabric. When a player's saved data no longer loads, it backs up their file, keeps everything that still loads, sets the broken parts aside and lets the player join. Status: beta, first release 0.1.0.
 
 ## The problem
