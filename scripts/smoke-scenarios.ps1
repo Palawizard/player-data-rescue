@@ -363,7 +363,7 @@ function Invoke-TeleportCheck {
         }
         # Creative mode lets the client stand in the air at the destination without being kicked for flying.
         Invoke-RconCommand -Command "gamemode creative $player" -Pattern "^Set $player's game mode to Creative Mode" | Out-Null
-        $teleported = (Invoke-RconCommand -Command "execute at $player run tp $player ~1000 100 ~").Trim()
+        $teleported = (Invoke-RconCommand -Command "execute at $player run tp $player ~1000 100 ~" -Pattern "^Teleported $player to ").Trim()
         $start = Get-Date
         while (((Get-Date) - $start).TotalSeconds -lt 24) {
             Start-Sleep -Seconds 2
