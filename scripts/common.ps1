@@ -131,13 +131,24 @@ function Invoke-NativeCapture {
     # Runs a native command and returns its exit code and output (stdout and stderr). Windows
     # PowerShell 5.1 turns each stderr line of a redirected native command into an error record,
     # which stops a script running with $ErrorActionPreference = 'Stop', so it is relaxed here.
-    param([string]$FilePath, [string[]]$Arguments)
+    # -LogPath gets each line as it comes, so a command that hangs or is cancelled leaves its log.
+    param([string]$FilePath, [string[]]$Arguments, [string]$LogPath)
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
+    $writer = $null
+    if ($LogPath) {
+        $writer = New-Object System.IO.StreamWriter -ArgumentList $LogPath, $false, (New-Object System.Text.UTF8Encoding -ArgumentList $false)
+        $writer.AutoFlush = $true
+    }
     try {
-        $output = @(& $FilePath @Arguments 2>&1 | ForEach-Object { "$_" })
+        $output = @(& $FilePath @Arguments 2>&1 | ForEach-Object {
+                $line = "$_"
+                if ($writer) { $writer.WriteLine($line) }
+                $line
+            })
         return @{ Code = $LASTEXITCODE; Output = ($output -join [Environment]::NewLine) }
     } finally {
+        if ($writer) { $writer.Dispose() }
         $ErrorActionPreference = $previous
     }
 }

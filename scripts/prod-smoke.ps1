@@ -89,8 +89,7 @@ function Install-InstallerServer {
     $log = Join-Path $serverDir 'install.log'
     # The installer writes its own log next to the current directory, so run it from the server folder.
     Push-Location -LiteralPath $serverDir
-    try { $run = Invoke-NativeCapture -FilePath $JavaExe -Arguments @('-jar', $installer, '--installServer', $serverDir) } finally { Pop-Location }
-    Set-Content -LiteralPath $log -Value $run.Output -Encoding utf8
+    try { $run = Invoke-NativeCapture -FilePath $JavaExe -Arguments @('-jar', $installer, '--installServer', $serverDir) -LogPath $log } finally { Pop-Location }
     if ($run.Code -ne 0) { throw "installServer failed (exit code $($run.Code)), see $log." }
 }
 
