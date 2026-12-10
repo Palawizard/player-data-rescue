@@ -15,17 +15,14 @@ param(
 # one of them is tested again.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+Assert-BandSelection -OnlyBands $OnlyBands -OnlyLoaders $OnlyLoaders
 
 $bandScript = Join-Path $PSScriptRoot 'prod-smoke.ps1'
 $resultsPath = Join-Path $ProjectRoot 'build/prod-smoke/results.json'
 $modVersion = (Get-ModProperties)['mod_version']
 
 $prior = @{}
-if ((Test-Path -LiteralPath $resultsPath) -and -not $Fresh) {
-    foreach ($r in @(Get-Content -LiteralPath $resultsPath -Raw | ConvertFrom-Json)) {
-        if ($r.Status -eq 'PASS' -and $r.SmokeKey) { $prior["$($r.Band)/$($r.Loader)"] = $r.SmokeKey }
-    }
-}
+if ((Test-Path -LiteralPath $resultsPath) -and -not $Fresh) { $prior = Read-PassedSmokeKeys $resultsPath }
 
 $results = New-Object System.Collections.Generic.List[object]
 function Add-Result {

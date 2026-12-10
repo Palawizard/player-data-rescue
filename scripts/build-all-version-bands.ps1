@@ -12,6 +12,7 @@ param(
 # runs the production-JAR smoke test on the JARs it just built.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+Assert-BandSelection -OnlyBands $OnlyBands -OnlyLoaders $OnlyLoaders
 
 $results = New-Object System.Collections.Generic.List[object]
 function Add-Result {

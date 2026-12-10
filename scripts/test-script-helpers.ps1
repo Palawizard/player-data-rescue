@@ -33,6 +33,27 @@ try {
     Set-Content -LiteralPath $second -Value 'c' -Encoding ascii
     Assert-That (($before) -and ($before -ne (Get-FilesHash @($first, $second)))) 'Get-FilesHash changes when one file changes'
     Assert-That ($null -eq (Get-FilesHash @($first, (Join-Path $dir 'none.txt')))) 'Get-FilesHash gives no key when a file is missing'
+
+    # Same layout as the results.json that prod-smoke-all.ps1 writes.
+    $one = Join-Path $dir 'one.json'
+    Set-Content -LiteralPath $one -Encoding utf8 -Value '[{"Band":"b1","Loader":"forge","Status":"PASS","Detail":"d","SmokeKey":"k1"}]'
+    $passed = Read-PassedSmokeKeys $one
+    Assert-That (($passed.Count -eq 1) -and ($passed['b1/forge'] -eq 'k1')) 'results.json with one entry'
+    $three = Join-Path $dir 'three.json'
+    Set-Content -LiteralPath $three -Encoding utf8 -Value ('[{"Band":"b1","Loader":"forge","Status":"PASS","Detail":"d","SmokeKey":"k1"},' +
+        '{"Band":"b2","Loader":"neoforge","Status":"FAIL","Detail":"d","SmokeKey":null},' +
+        '{"Band":"b3","Loader":"neoforge","Status":"PASS","Detail":"d","SmokeKey":"k3"}]')
+    $passed = Read-PassedSmokeKeys $three
+    Assert-That (($passed.Count -eq 2) -and ($passed['b1/forge'] -eq 'k1') -and ($passed['b3/neoforge'] -eq 'k3')) 'results.json with several entries keeps the PASS ones'
+
+    Assert-That ($null -eq (Get-ErrorMessage { Assert-BandSelection })) 'Assert-BandSelection accepts no filter'
+    Assert-That ($null -eq (Get-ErrorMessage { Assert-BandSelection -OnlyBands @($band.id) })) 'Assert-BandSelection accepts a known band'
+    Assert-That ((Get-ErrorMessage { Assert-BandSelection -OnlyBands @('nope') }) -like 'Unknown band*') 'Assert-BandSelection refuses an unknown band'
+    Assert-That ((Get-ErrorMessage { Assert-BandSelection -OnlyBands @('') }) -like "Unknown band ''*") 'Assert-BandSelection refuses an empty band name'
+    $absent = @('forge', 'fabric', 'neoforge') | Where-Object { -not $band.loaders.$_ } | Select-Object -First 1
+    if ($absent) {
+        Assert-That ((Get-ErrorMessage { Assert-BandSelection -OnlyBands @($band.id) -OnlyLoaders @($absent) }) -like 'No band and loader match*') 'Assert-BandSelection refuses a filter that selects nothing'
+    }
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force
 }
