@@ -153,6 +153,14 @@ try {
     $global:LASTEXITCODE = 0
     Assert-That (($compat.Code -eq 0) -and ($compat.Output -match 'Checked [1-9][0-9]* script')) "check-powershell-compat.ps1 finds the scripts folder by itself ($($compat.Output.Trim()))"
 
+    # The entry scripts check their filters before any build or server, so an unknown band ends them at once.
+    foreach ($entry in 'prod-smoke-all.ps1', 'build-all-version-bands.ps1', 'check-release-artifacts.ps1') {
+        $message = Get-ErrorMessage { & (Join-Path $PSScriptRoot $entry) -OnlyBands 'nope' }
+        Assert-That ($message -like "Unknown band 'nope'*") "$entry stops on an unknown band ($message)"
+    }
+    $message = Get-ErrorMessage { & (Join-Path $PSScriptRoot 'prod-smoke-all.ps1') -OnlyLoaders '' }
+    Assert-That ($message -like '*does not belong to the set*') "prod-smoke-all.ps1 rejects an empty loader filter ($message)"
+
     $properties = @(Get-SmokeServerProperties -ServerPort 25566 -RconPort 25576 -RconPassword 'p')
     Assert-That ($properties -contains 'server-ip=127.0.0.1') 'the smoke server and its RCON listen on 127.0.0.1 only'
 
@@ -199,6 +207,27 @@ try {
         $warnAtBoot = ($bootLines[0..($doneAt - 1)] + $modWarning + $bootLines[$doneAt..($bootLines.Count - 1)]) -join $nl
         Test-OneProblem @{ Log = $warnAtBoot } '*about the mod: *' "a warning of the mod while the server boots fails"
         Test-OneProblem @{ Log = "$bootLog$nl$modWarning" } '*about the mod: *' "a warning of the mod while the server stops fails"
+        $stopAt = @(0..($bootLines.Count - 1) | Where-Object { $bootLines[$_] -match 'Stopping (the )?server' })[0]
+        $errorAtBoot = $modWarning -replace '/WARN\]', '/ERROR]'
+        $errorLog = ($bootLines[0..($doneAt - 1)] + $errorAtBoot + $bootLines[$doneAt..($bootLines.Count - 1)]) -join $nl
+        Test-OneProblem @{ Log = $errorLog } '*about the mod: *ERROR*' 'an error of the mod while the server boots fails'
+        $packInScenarios = ($bootLines[0..($stopAt - 1)] + $packLine + $bootLines[$stopAt..($bootLines.Count - 1)]) -join $nl
+        Test-OneProblem @{ Log = $packInScenarios } '*about the mod: *Missing metadata*' 'a loader warning about the mod resources during the scenarios fails'
+        $noShutdown = @($bootLines | Where-Object { $_ -notmatch 'Stopping (the )?server' }) -join $nl
+        Test-OneProblem @{ Log = $noShutdown } 'did not log a clean shutdown.' 'a run without the shutdown lines fails'
+        $problems = @((Get-BootVerdict @{ ScenarioError = 'S1 failed'; StopSent = $false; StopError = 'refused'; Killed = $true; ExitCode = 137 }).Problems)
+        Assert-That (($problems.Count -eq 3) -and ($problems -contains 'S1 failed')) "$($boot.Name): a failed scenario stays in the report when the stop fails and the server is killed"
+        # The mod's own warning counts only outside the scenarios; a warning about its resources counts anywhere.
+        $misplaced = @()
+        for ($at = 1; $at -lt $bootLines.Count; $at++) {
+            $withLine = ($bootLines[0..($at - 1)] + $modWarning + $bootLines[$at..($bootLines.Count - 1)]) -join $nl
+            $flagged = @((Get-BootVerdict @{ Log = $withLine }).Problems).Count -gt 0
+            $outside = ($at -le $doneAt) -or ($at -gt $stopAt)
+            if ($flagged -ne $outside) { $misplaced += $at }
+            $withPack = ($bootLines[0..($at - 1)] + $packLine + $bootLines[$at..($bootLines.Count - 1)]) -join $nl
+            if (@((Get-BootVerdict @{ Log = $withPack }).Problems).Count -eq 0) { $misplaced += "pack@$at" }
+        }
+        Assert-That ($misplaced.Count -eq 0) "$($boot.Name): warnings are checked at the right lines (wrong at: $($misplaced -join ', '))"
         Test-OneProblem @{ Log = $bootLog.Replace($boot.Loaded, '[playerdatarescue] starting') } "*has no*line." 'a boot without the loaded line fails'
         Test-OneProblem @{ WithoutMod = $true } '*still loaded the mod*' 'the run without the release JAR fails when the mod loaded'
         # The world still lists the mod's data pack once the JAR is gone. Copied from the same Forge log.
