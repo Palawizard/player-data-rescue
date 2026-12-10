@@ -79,8 +79,12 @@ function Get-SmokeVerdict {
     if ($Killed) { $problems.Add('did not exit on its own and was killed.') }
     elseif ($null -eq $ExitCode) { $problems.Add('left no exit code.') }
     elseif ($ExitCode -ne 0) { $problems.Add("exited with code $ExitCode.") }
-    foreach ($warning in @(Get-ModWarnings -Lines $lines -ModId $ModId)) {
-        $problems.Add("logged a warning or an error about the mod: $warning")
+    # Without the JAR, Forge warns that the world's data pack of the removed mod is missing: the
+    # warnings only matter when the mod is loaded.
+    if (-not $WithoutMod) {
+        foreach ($warning in @(Get-ModWarnings -Lines $lines -ModId $ModId)) {
+            $problems.Add("logged a warning or an error about the mod: $warning")
+        }
     }
     return @{ Problems = $problems.ToArray(); LoadedLine = $loadedLine }
 }

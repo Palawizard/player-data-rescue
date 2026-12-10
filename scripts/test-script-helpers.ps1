@@ -179,6 +179,12 @@ try {
         Test-OneProblem @{ Log = "$bootLog$nl$modWarning" } '*about the mod: *' "a warning of the mod while the server stops fails"
         Test-OneProblem @{ Log = $bootLog.Replace($boot.Loaded, '[playerdatarescue] starting') } "*has no*line." 'a boot without the loaded line fails'
         Test-OneProblem @{ WithoutMod = $true } '*still loaded the mod*' 'the run without the release JAR fails when the mod loaded'
+        # The world still lists the mod's data pack once the JAR is gone. Copied from the same Forge log.
+        $missingPack = '[24nov.2026 16:06:27.948] [main/WARN] [net.minecraft.server.MinecraftServer/]: Missing data pack mod:playerdatarescue'
+        $withoutMod = (@($bootLines | Where-Object { -not $_.Contains($boot.Loaded) }) + $missingPack) -join $nl
+        $problems = @((Get-BootVerdict @{ WithoutMod = $true; Log = $withoutMod }).Problems)
+        Assert-That ($problems.Count -eq 0) "$($boot.Name): the run without the release JAR accepts the warning about its missing data pack"
+        if ($problems.Count -ne 0) { Write-Host "     problems: $($problems -join ' | ')" }
         Test-OneProblem @{ StopSent = $false; StopError = 'Connection refused' } '*could not be stopped over RCON: Connection refused' 'a server RCON could not stop fails'
         Test-OneProblem @{ Killed = $true; ExitCode = 137 } '*was killed.' 'a server killed after the timeout fails'
         Test-OneProblem @{ ExitCode = 1 } 'exited with code 1.' 'a server that exits with an error code fails'
