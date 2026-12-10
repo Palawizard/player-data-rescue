@@ -124,7 +124,9 @@ function Invoke-Rcon {
     # Sends one command and returns the server's answer. The listener opens a little after the
     # "Done" line, so the connection and the login can be retried; the command is sent once
     # only, since sending it again could run it twice.
-    param([int]$Port, [string]$Password, [string]$Command, [int]$Retries = 0)
+    # -Pattern is a regex the answer must match: the server answers a command it could not run
+    # with an error message, not with an RCON error.
+    param([int]$Port, [string]$Password, [string]$Command, [int]$Retries = 0, [string]$Pattern)
     $attempt = 0
     while ($true) {
         $client = New-Object System.Net.Sockets.TcpClient
@@ -147,10 +149,14 @@ function Invoke-Rcon {
     try {
         if ($loginId -ne 1) { throw 'wrong password.' }
         Send-RconPacket -Stream $stream -RequestId 2 -Type 2 -Body $Command
-        return (Read-RconPacket -Stream $stream).Body
+        $answer = (Read-RconPacket -Stream $stream).Body
     } catch {
         throw "RCON '$Command' on port ${Port} failed: $($_.Exception.Message)"
     } finally {
         $client.Dispose()
     }
+    if ($Pattern -and $answer -notmatch $Pattern) {
+        throw "RCON '$Command' answered '$($answer.Trim())', expected a match for '$Pattern'."
+    }
+    return $answer
 }

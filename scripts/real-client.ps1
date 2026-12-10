@@ -211,7 +211,7 @@ function Test-RealClientFalls {
     # and shaking on screen while the server saw nothing wrong.
     param([string]$Player)
     $lifted = (Get-PlayerHeight -Player $Player) + 3
-    Invoke-RconCommand -Command "execute as $Player at @s run tp @s ~ ~3 ~" | Out-Null
+    Invoke-RconCommand -Command "execute as $Player at @s run tp @s ~ ~3 ~" -Pattern "^Teleported $Player to " | Out-Null
     $deadline = (Get-Date).AddSeconds(5)
     $height = $lifted
     while ((Get-Date) -lt $deadline) {
@@ -341,7 +341,7 @@ function Invoke-RealClientScenarios {
         -Name 'OpClient' -GameDir (Join-Path $Context.RunRoot 'OpClient') -Port $ServerPort
     try {
         if (-not (Wait-ForLog -Offset $opOffset -Pattern 'OpClient\[[^\]]*\] logged in' -Seconds 300)) { throw 'OpClient (real client) never logged in.' }
-        Invoke-RconCommand -Command 'op OpClient' | Out-Null
+        Invoke-RconCommand -Command 'op OpClient' -Pattern (Get-OpAnswer -Player 'OpClient') | Out-Null
         $rescued = @()
         foreach ($scenario in $realClientScenarios) {
             if ($scenario.SkipOn -contains $Loader) { $summary += "$($scenario.Id) real client: skipped on $Loader (T4)"; continue }

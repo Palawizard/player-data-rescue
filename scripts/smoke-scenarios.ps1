@@ -12,16 +12,19 @@
 # later join, so a scenario cannot pass without the failure it is meant to cause. After the
 # scenarios, Invoke-TeleportCheck checks that the join client keeps a teleported player loaded.
 
+# 1.20.1 and 1.21.1 answer 'Replaced a slot on', 26.3 answers 'Replaced 1 slot(s) on'.
+$replacedSlot = '^Replaced (a slot|1 slot\(s\)) on S\d+Bot with \[Brick\]'
+
 $scenarioDefinitions = @(
     @{ Id = 'S1'; Player = 'S1Bot'; Prepare = @('rename-item'); Join = @('');
-        Setup = @('item replace entity S1Bot container.17 with minecraft:brick 12'); Proof = 'renamed the item in slot 17 of S1Bot' }
+        Setup = @(@{ Command = 'item replace entity S1Bot container.17 with minecraft:brick 12'; Answer = $replacedSlot }); Proof = 'renamed the item in slot 17 of S1Bot' }
     @{ Id = 'S2'; Player = 'S2Bot'; Prepare = @('attach'); Join = @('attach,attachment-throws'); Setup = @(); Operator = $true;
         Proof = 'saved attachment pdrtest:broken of S2Bot as int'; JoinProof = 'pdrtest: deliberate failure: reading attachment pdrtest:broken of S2Bot' }
     @{ Id = 'S3'; Player = 'S3Bot'; Prepare = @('rename-effect'); Join = @('');
-        Setup = @('effect give S3Bot minecraft:speed 600'); Proof = 'renamed 1 effect\(s\) of S3Bot' }
+        Setup = @(@{ Command = 'effect give S3Bot minecraft:speed 600'; Answer = '^Applied effect Speed to S3Bot' }); Proof = 'renamed 1 effect\(s\) of S3Bot' }
     @{ Id = 'S4'; Player = 'S4Bot'; Prepare = @('rename-vehicle'); Join = @('');
-        Setup = @('execute at S4Bot run summon minecraft:minecart ~ ~ ~',
-            'execute at S4Bot run ride S4Bot mount @e[type=minecraft:minecart,sort=nearest,limit=1]');
+        Setup = @(@{ Command = 'execute at S4Bot run summon minecraft:minecart ~ ~ ~'; Answer = '^Summoned new Minecart' },
+            @{ Command = 'execute at S4Bot run ride S4Bot mount @e[type=minecraft:minecart,sort=nearest,limit=1]'; Answer = '^S4Bot started riding Minecart' });
         Proof = 'renamed the vehicle of S4Bot from minecraft:minecart' }
     @{ Id = 'S5'; Player = 'S5Bot'; Prepare = @('', 'truncate'); Join = @(''); Setup = @(); Proof = 'truncated .*\.dat of S5Bot' }
     @{ Id = 'S6'; Player = 'S6Bot'; Prepare = @('', 'truncate-both'); Join = @(''); Setup = @(); Proof = 'truncated .*\.dat_old of S6Bot' }
@@ -119,8 +122,15 @@ function Set-PlayerModes {
 }
 
 function Invoke-RconCommand {
-    param([string]$Command)
-    return Invoke-Rcon -Port $RconPort -Password $rconPassword -Command $Command
+    param([string]$Command, [string]$Pattern)
+    return Invoke-Rcon -Port $RconPort -Password $rconPassword -Command $Command -Pattern $Pattern
+}
+
+function Get-OpAnswer {
+    # ops.json outlives the world between runs, so the player can already be an operator.
+    # 26.3 reworded the second answer.
+    param([string]$Player)
+    return "^(Made $Player a server operator|Nothing changed\. The player (already is|is already) an operator)"
 }
 
 function Get-LatestLogLength {
@@ -319,9 +329,9 @@ function Invoke-PrepareJoin {
         throw "$($Scenario.Id): $player never logged in while preparing."
     }
     if ($RunSetup) {
-        foreach ($command in $Scenario.Setup) {
-            $answer = Invoke-RconCommand -Command $command
-            Write-Host "  $($Scenario.Id) rcon> $command -> $($answer.Trim())"
+        foreach ($step in $Scenario.Setup) {
+            $answer = Invoke-RconCommand -Command $step.Command -Pattern $step.Answer
+            Write-Host "  $($Scenario.Id) rcon> $($step.Command) -> $($answer.Trim())"
         }
     }
     $output = Wait-JoinBot -Bot $bot
@@ -352,7 +362,7 @@ function Invoke-TeleportCheck {
             throw "teleport check: $player never logged in."
         }
         # Creative mode lets the client stand in the air at the destination without being kicked for flying.
-        Invoke-RconCommand -Command "gamemode creative $player" | Out-Null
+        Invoke-RconCommand -Command "gamemode creative $player" -Pattern "^Set $player's game mode to Creative Mode" | Out-Null
         $teleported = (Invoke-RconCommand -Command "execute at $player run tp $player ~1000 100 ~").Trim()
         $start = Get-Date
         while (((Get-Date) - $start).TotalSeconds -lt 24) {
@@ -414,7 +424,7 @@ function Invoke-RestoreCheck {
     # restores it while the player is offline, the next join brings the 12 bricks back once, and a
     # second restore of the same entry changes nothing.
     $player = 'S16Bot'
-    $scenario = @{ Id = 'S16'; Player = $player; Setup = @("item replace entity $player container.17 with minecraft:brick 12") }
+    $scenario = @{ Id = 'S16'; Player = $player; Setup = @(@{ Command = "item replace entity $player container.17 with minecraft:brick 12"; Answer = $replacedSlot }) }
     Invoke-PrepareJoin -Scenario $scenario -Modes 'attach' -RunSetup $true | Out-Null
     Set-PlayerModes -Player $player -Modes 'attach,placement-rejects-attachment'
     $rescue = Wait-JoinBot -Bot (Start-JoinBot -Player $player -StaySeconds 4)
@@ -457,7 +467,7 @@ function Start-Operator {
     Set-PlayerModes -Player 'OpBot' -Modes ''
     $bot = Start-JoinBot -Player 'OpBot' -StaySeconds $StaySeconds
     if (-not (Wait-ForLog -Offset $offset -Pattern "OpBot\[[^\]]*\] logged in")) { throw 'OpBot never logged in.' }
-    Invoke-RconCommand -Command 'op OpBot' | Out-Null
+    Invoke-RconCommand -Command 'op OpBot' -Pattern (Get-OpAnswer -Player 'OpBot') | Out-Null
     Start-Sleep -Seconds 1
     return $bot
 }
@@ -471,7 +481,7 @@ function Save-HostDataFixture {
     $offset = Get-LatestLogLength
     $bot = Start-JoinBot -Player 'S8Bot' -StaySeconds 10
     if (-not (Wait-ForLog -Offset $offset -Pattern "S8Bot\[[^\]]*\] logged in")) { throw 'S8Bot never logged in.' }
-    Invoke-RconCommand -Command 'save-all flush' | Out-Null
+    Invoke-RconCommand -Command 'save-all flush' -Pattern 'Saved the game' | Out-Null
     if (-not (Wait-ForLog -Offset $offset -Pattern 'wrote the data of S8Bot as the host player')) { throw 'S8: the test mod did not write the host data.' }
     Wait-JoinBot -Bot $bot | Out-Null
     $target = Join-Path $ProjectRoot "build/prod-smoke/fixtures/$BandId-$Loader/S8"

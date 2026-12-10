@@ -64,7 +64,7 @@ $fakeRconServer = {
 
 function Test-FakeRcon {
     # Runs Invoke-Rcon against the fake server and returns its answer or error and the counters.
-    param([string]$Mode, [int]$Retries)
+    param([string]$Mode, [int]$Retries, [string]$Pattern)
     $listener = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Loopback), 0
     $listener.Start()
     $stats = [hashtable]::Synchronized(@{ Connections = 0; Commands = 0 })
@@ -74,7 +74,7 @@ function Test-FakeRcon {
     try {
         $port = $listener.LocalEndpoint.Port
         $script:answer = $null
-        $errorMessage = Get-ErrorMessage { $script:answer = Invoke-Rcon -Port $port -Password 'p' -Command 'ping' -Retries $Retries }
+        $errorMessage = Get-ErrorMessage { $script:answer = Invoke-Rcon -Port $port -Password 'p' -Command 'ping' -Retries $Retries -Pattern $Pattern }
         return @{ Answer = $script:answer; Error = $errorMessage; Connections = $stats.Connections; Commands = $stats.Commands }
     } finally {
         $listener.Stop()
@@ -226,6 +226,10 @@ try {
     Assert-That (($result.Answer -eq 'pong') -and ($result.Connections -eq 2) -and ($result.Commands -eq 1)) 'Invoke-Rcon retries a login the server dropped'
     $result = Test-FakeRcon -Mode 'drop-after-command' -Retries 3
     Assert-That (($result.Error -like "RCON 'ping'*failed*") -and ($result.Connections -eq 1) -and ($result.Commands -eq 1)) 'Invoke-Rcon never sends a command twice'
+    $result = Test-FakeRcon -Mode 'answer' -Pattern '^pong$'
+    Assert-That (($result.Answer -eq 'pong') -and ($null -eq $result.Error)) 'Invoke-Rcon returns an answer that matches the expected one'
+    $result = Test-FakeRcon -Mode 'answer' -Pattern '^Made OpBot a server operator'
+    Assert-That (($result.Error -like "RCON 'ping' answered 'pong', expected*") -and ($result.Commands -eq 1)) 'Invoke-Rcon fails on an unexpected answer'
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force
 }
