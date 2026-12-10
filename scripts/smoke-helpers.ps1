@@ -56,6 +56,8 @@ function Get-SmokeVerdict {
         [bool]$Started,
         [bool]$StopSent,
         [string]$StopError,
+        [bool]$Killed,
+        $ExitCode,
         [string]$ScenarioError,
         [string]$OutputTail
     )
@@ -74,6 +76,9 @@ function Get-SmokeVerdict {
     }
     if (-not $StopSent) { $problems.Add("could not be stopped over RCON: $StopError") }
     elseif ($Log -notmatch 'Stopping (the )?server') { $problems.Add('did not log a clean shutdown.') }
+    if ($Killed) { $problems.Add('did not exit on its own and was killed.') }
+    elseif ($null -eq $ExitCode) { $problems.Add('left no exit code.') }
+    elseif ($ExitCode -ne 0) { $problems.Add("exited with code $ExitCode.") }
     foreach ($warning in @(Get-ModWarnings -Lines $lines -ModId $ModId)) {
         $problems.Add("logged a warning or an error about the mod: $warning")
     }

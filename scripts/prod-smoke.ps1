@@ -167,6 +167,9 @@ function Invoke-Server {
     }
     if ($OnWindows) { $startArgs.WindowStyle = 'Hidden' }
     $process = Start-Process @startArgs
+    # Windows PowerShell 5.1 only reads ExitCode for a process whose handle was opened while it ran.
+    $null = $process.Handle
+    $killed = $false
 
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $started = $false
@@ -203,7 +206,8 @@ function Invoke-Server {
     } finally {
         if (-not $process.HasExited) {
             Write-Host '  server still running, killing it'
-            try { $process.Kill($true) } catch { & taskkill.exe /PID $process.Id /T /F 2>$null | Out-Null }
+            $killed = $true
+            try { $process.Kill($true) } catch { Invoke-NativeCapture -FilePath 'taskkill.exe' -Arguments @('/PID', "$($process.Id)", '/T', '/F') | Out-Null }
             $process.WaitForExit(30000) | Out-Null
         }
     }
@@ -214,7 +218,8 @@ function Invoke-Server {
     $log = if (Test-Path -LiteralPath $latest) { Get-Content -LiteralPath $latest -Raw } else { Get-ServerLog }
     $tail = (Get-Content -LiteralPath $stderr -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
     $verdict = Get-SmokeVerdict -Log $log -ModId $modId -ExpectedLine $expectedLine -WithoutMod ([bool]$WithoutMod) `
-        -Started $started -StopSent $stopSent -StopError $stopError -ScenarioError $scenarioError -OutputTail $tail
+        -Started $started -StopSent $stopSent -StopError $stopError -Killed $killed `
+        -ExitCode $(if ($process.HasExited) { $process.ExitCode } else { $null }) -ScenarioError $scenarioError -OutputTail $tail
     $run = if ($WithoutMod) { 'run without the release JAR (S10)' } else { 'run with the release JAR' }
     if ($verdict.Problems.Count -gt 0) {
         $nl = [Environment]::NewLine

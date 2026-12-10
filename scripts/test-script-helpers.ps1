@@ -157,7 +157,7 @@ try {
         function Get-BootVerdict {
             param([hashtable]$Change = @{})
             $verdictArgs = @{ Log = $bootLog; ModId = 'playerdatarescue'; ExpectedLine = $boot.Loaded; WithoutMod = $false
-                Started = $true; StopSent = $true; ScenarioError = ''; OutputTail = '' }
+                Started = $true; StopSent = $true; Killed = $false; ExitCode = 0; ScenarioError = ''; OutputTail = '' }
             foreach ($key in $Change.Keys) { $verdictArgs[$key] = $Change[$key] }
             return Get-SmokeVerdict @verdictArgs
         }
@@ -180,6 +180,9 @@ try {
         Test-OneProblem @{ Log = $bootLog.Replace($boot.Loaded, '[playerdatarescue] starting') } "*has no*line." 'a boot without the loaded line fails'
         Test-OneProblem @{ WithoutMod = $true } '*still loaded the mod*' 'the run without the release JAR fails when the mod loaded'
         Test-OneProblem @{ StopSent = $false; StopError = 'Connection refused' } '*could not be stopped over RCON: Connection refused' 'a server RCON could not stop fails'
+        Test-OneProblem @{ Killed = $true; ExitCode = 137 } '*was killed.' 'a server killed after the timeout fails'
+        Test-OneProblem @{ ExitCode = 1 } 'exited with code 1.' 'a server that exits with an error code fails'
+        Test-OneProblem @{ ExitCode = $null } 'left no exit code.' 'a server whose exit code is unknown fails'
         Test-OneProblem @{ ScenarioError = 'S1 failed' } 'S1 failed' 'a failed scenario is reported'
     }
     $problems = @((Get-SmokeVerdict -Log '' -ModId 'playerdatarescue' -ExpectedLine 'x' -WithoutMod $false -Started $false -StopSent $false -ScenarioError '' -OutputTail 'Caused by: java.lang.NullPointerException').Problems)
