@@ -60,6 +60,13 @@ jobs:
         shell: powershell
         run: .\scripts\check-powershell-compat.ps1
 
+      # The join client test runs testmod/join-bot/JoinBot.java with Java 21.
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
       - name: Test the script helpers with PowerShell 7
         if: runner.os == 'Linux'
         shell: pwsh
