@@ -62,7 +62,9 @@ foreach ($band in (Get-VersionMatrix).bands) {
             # Written by prod-smoke.ps1 when it copies the JARs into the server's mods folder.
             $jarsFile = Join-Path $ProjectRoot "build/prod-smoke/$($band.id)-$loaderName/smoke-jars.txt"
             $loadedJars = @(Get-Content -LiteralPath $jarsFile | Where-Object { $_ })
-            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey (Get-SmokeKey -JarPaths $loadedJars -InputHash $inputHash)
+            $smokeKey = Get-SmokeKey -JarPaths $loadedJars -InputHash $inputHash
+            if (-not $smokeKey) { Write-Host "  $key passed, but a loaded JAR or a script is gone: the next run smokes it again." -ForegroundColor Yellow }
+            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey $smokeKey
         } catch {
             Add-Result -Band $band.id -Loader $loaderName -Status 'FAIL' -Detail $_.Exception.Message
         }
