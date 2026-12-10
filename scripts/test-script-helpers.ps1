@@ -158,8 +158,10 @@ try {
         $message = Get-ErrorMessage { & (Join-Path $PSScriptRoot $entry) -OnlyBands 'nope' }
         Assert-That ($message -like "Unknown band 'nope'*") "$entry stops on an unknown band ($message)"
     }
-    $message = Get-ErrorMessage { & (Join-Path $PSScriptRoot 'prod-smoke-all.ps1') -OnlyLoaders '' }
-    Assert-That ($message -like '*does not belong to the set*') "prod-smoke-all.ps1 rejects an empty loader filter ($message)"
+    # The type, not the message, which Windows PowerShell 5.1 translates.
+    $rejection = $null
+    try { & (Join-Path $PSScriptRoot 'prod-smoke-all.ps1') -OnlyLoaders '' } catch { $rejection = $_.Exception.GetType().Name }
+    Assert-That ($rejection -like 'ParameterBinding*') "prod-smoke-all.ps1 rejects an empty loader filter ($rejection)"
 
     $properties = @(Get-SmokeServerProperties -ServerPort 25566 -RconPort 25576 -RconPassword 'p')
     Assert-That ($properties -contains 'server-ip=127.0.0.1') 'the smoke server and its RCON listen on 127.0.0.1 only'
