@@ -130,7 +130,7 @@ function Reset-ServerState {
     }
     # prod-smoke-all.ps1 records a pass for these copies, not for build/libs, which a build can
     # replace while the server runs.
-    Set-Content -LiteralPath (Join-Path $serverDir 'smoke-jars.txt') -Value (Get-FilesHash $loaded) -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $serverDir 'smoke-jars.txt') -Value $loaded -Encoding utf8
     foreach ($stale in 'smokeworld', 'logs', 'crash-reports', 'pdrtest.properties') {
         $path = Join-Path $serverDir $stale
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }

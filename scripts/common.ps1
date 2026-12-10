@@ -167,6 +167,15 @@ function Get-SmokeInputFiles {
     )
 }
 
+function Get-SmokeKey {
+    # Key of a passed smoke run: the JARs the server loaded and the hash of the files that drive
+    # the run (Get-SmokeInputFiles), or $null when a JAR or the input hash is missing.
+    param([string[]]$JarPaths, [string]$InputHash)
+    $jarHash = Get-FilesHash $JarPaths
+    if (-not $jarHash -or -not $InputHash) { return $null }
+    return "$jarHash-$InputHash"
+}
+
 function Get-FilesHash {
     # One key for a list of files, or $null when one of them is missing.
     param([string[]]$Paths)

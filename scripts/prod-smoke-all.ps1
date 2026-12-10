@@ -44,11 +44,11 @@ foreach ($band in (Get-VersionMatrix).bands) {
         $inputHash = Get-FilesHash (Get-SmokeInputFiles $loader)
         if ($SkipBuild -and -not $Fresh) {
             $bandDir = Get-BandDirectory $loader
-            $jarHash = Get-FilesHash @(
+            $smokeKey = Get-SmokeKey -InputHash $inputHash -JarPaths @(
                 (Join-Path $bandDir "build/libs/$($loader.artifact)-$modVersion.jar")
                 (Join-Path $bandDir "build/testmod/pdrtest-$($band.compileTarget)-$loaderName.jar")
             )
-            if ($jarHash -and $inputHash -and $prior[$key] -eq "$jarHash-$inputHash") {
+            if ($smokeKey -and $prior[$key] -eq $smokeKey) {
                 Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'same JARs and scripts passed in a previous run' -SmokeKey $prior[$key]
                 continue
             }
@@ -61,8 +61,8 @@ foreach ($band in (Get-VersionMatrix).bands) {
             & $bandScript @smokeArgs
             # Written by prod-smoke.ps1 when it copies the JARs into the server's mods folder.
             $jarsFile = Join-Path $ProjectRoot "build/prod-smoke/$($band.id)-$loaderName/smoke-jars.txt"
-            $loadedJars = (Get-Content -LiteralPath $jarsFile -Raw).Trim()
-            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey "$loadedJars-$inputHash"
+            $loadedJars = @(Get-Content -LiteralPath $jarsFile | Where-Object { $_ })
+            Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'real dedicated server' -SmokeKey (Get-SmokeKey -JarPaths $loadedJars -InputHash $inputHash)
         } catch {
             Add-Result -Band $band.id -Loader $loaderName -Status 'FAIL' -Detail $_.Exception.Message
         }

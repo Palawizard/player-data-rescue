@@ -104,6 +104,25 @@ try {
     Assert-That (($before) -and ($before -ne (Get-FilesHash @($first, $second)))) 'Get-FilesHash changes when one file changes'
     Assert-That ($null -eq (Get-FilesHash @($first, (Join-Path $dir 'none.txt')))) 'Get-FilesHash gives no key when a file is missing'
 
+    # Same layout as a band: build/libs and the test mod JAR, then their copies in the server's mods folder.
+    $libs = New-Item -ItemType Directory -Path (Join-Path $dir 'libs')
+    $mods = New-Item -ItemType Directory -Path (Join-Path $dir 'mods')
+    Set-Content -LiteralPath (Join-Path $libs 'mod.jar') -Value 'mod' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $libs 'pdrtest.jar') -Value 'testmod' -Encoding ascii
+    $built = @((Join-Path $libs 'mod.jar'), (Join-Path $libs 'pdrtest.jar'))
+    $loadedJars = @()
+    foreach ($jar in $built) {
+        Copy-Item -LiteralPath $jar -Destination $mods
+        $loadedJars += Join-Path $mods (Split-Path -Leaf $jar)
+    }
+    $key = Get-SmokeKey -JarPaths $built -InputHash 'inputs'
+    Assert-That (($key) -and ($key -eq (Get-SmokeKey -JarPaths $loadedJars -InputHash 'inputs'))) 'the smoke key of the built JARs equals the key of their copies the server loaded'
+    Assert-That ($key -ne (Get-SmokeKey -JarPaths $built -InputHash 'changed')) 'the smoke key changes when the input files change'
+    Set-Content -LiteralPath (Join-Path $libs 'mod.jar') -Value 'mod rebuilt' -Encoding ascii
+    Assert-That ($key -ne (Get-SmokeKey -JarPaths $built -InputHash 'inputs')) 'the smoke key changes when a JAR changes'
+    Assert-That ($null -eq (Get-SmokeKey -JarPaths $built -InputHash '')) 'no smoke key without the input hash'
+    Assert-That ($null -eq (Get-SmokeKey -JarPaths @($built[0], (Join-Path $libs 'none.jar')) -InputHash 'inputs')) 'no smoke key when a JAR is missing'
+
     # Same layout as the results.json that prod-smoke-all.ps1 writes.
     $one = Join-Path $dir 'one.json'
     Set-Content -LiteralPath $one -Encoding utf8 -Value '[{"Band":"b1","Loader":"forge","Status":"PASS","Detail":"d","SmokeKey":"k1"}]'
