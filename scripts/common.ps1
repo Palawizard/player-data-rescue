@@ -97,6 +97,31 @@ function Invoke-Gradle {
     }
 }
 
+function Get-SmokeInputFiles {
+    # Every file besides the JARs that decides a smoke result: all the scripts (the smoke test
+    # dot-sources several of them), the join client, the band's gradle.properties (loader
+    # version), the root gradle.properties and the version matrix.
+    param([object]$LoaderConfig)
+    $scripts = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'scripts') -Filter '*.ps1' -File | Sort-Object Name | ForEach-Object { $_.FullName })
+    return $scripts + @(
+        (Join-Path $ProjectRoot 'testmod/join-bot/JoinBot.java')
+        (Join-Path (Get-BandDirectory $LoaderConfig) 'gradle.properties')
+        (Join-Path $ProjectRoot 'gradle.properties')
+        (Join-Path $ProjectRoot 'versions/version-matrix.json')
+    )
+}
+
+function Get-FilesHash {
+    # One key for a list of files, or $null when one of them is missing.
+    param([string[]]$Paths)
+    $hashes = @()
+    foreach ($path in $Paths) {
+        if (-not (Test-Path -LiteralPath $path)) { return $null }
+        $hashes += (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    }
+    return ($hashes -join '-')
+}
+
 function Write-ResultLine {
     param([string]$Status, [string]$Text)
     $color = switch ($Status) { 'PASS' { 'Green' } 'FAIL' { 'Red' } default { 'Yellow' } }
