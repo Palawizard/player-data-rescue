@@ -55,6 +55,12 @@ try {
     # CI shells end with 'exit $LASTEXITCODE': the 3 above must not become the script's result.
     $global:LASTEXITCODE = 0
 
+    # Run the way a user runs it, in a new process of the same PowerShell with -File and no -Path.
+    $shellExe = (Get-Process -Id $PID).Path
+    $compat = Invoke-NativeCapture -FilePath $shellExe -Arguments @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'check-powershell-compat.ps1'))
+    $global:LASTEXITCODE = 0
+    Assert-That (($compat.Code -eq 0) -and ($compat.Output -match 'Checked [1-9][0-9]* script')) "check-powershell-compat.ps1 finds the scripts folder by itself ($($compat.Output.Trim()))"
+
     Assert-That ($null -eq (Get-ErrorMessage { Assert-BandSelection })) 'Assert-BandSelection accepts no filter'
     Assert-That ($null -eq (Get-ErrorMessage { Assert-BandSelection -OnlyBands @($band.id) })) 'Assert-BandSelection accepts a known band'
     Assert-That ((Get-ErrorMessage { Assert-BandSelection -OnlyBands @('nope') }) -like 'Unknown band*') 'Assert-BandSelection refuses an unknown band'
