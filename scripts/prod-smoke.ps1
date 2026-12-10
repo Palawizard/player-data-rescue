@@ -242,22 +242,23 @@ function Invoke-Server {
         }
     }
 
-    $log = Get-ServerLog
+    # The checks read latest.log alone when it exists: Get-ServerLog also appends the console copy,
+    # which would put the scenario lines after the shutdown.
+    $latest = Join-Path $serverDir 'logs/latest.log'
+    $log = if (Test-Path -LiteralPath $latest) { Get-Content -LiteralPath $latest -Raw } else { Get-ServerLog }
     $tail = (Get-Content -LiteralPath $stderr -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
-    if (-not $started) { throw "$BandId/$Loader never reached 'Done! For help'.$([Environment]::NewLine)$tail" }
-    if ($scenarioError) { throw $scenarioError }
-    $loadedLine = ($log -split "`r?`n" | Where-Object { $_.Contains($expectedLine) } | Select-Object -First 1)
+    $verdict = Get-SmokeVerdict -Log $log -ModId $modId -ExpectedLine $expectedLine -WithoutMod ([bool]$WithoutMod) `
+        -Started $started -StopSent $stopSent -ScenarioError $scenarioError -OutputTail $tail
+    $run = if ($WithoutMod) { 'run without the release JAR (S10)' } else { 'run with the release JAR' }
+    if ($verdict.Problems.Count -gt 0) {
+        $nl = [Environment]::NewLine
+        throw "$BandId/$Loader, $run`:$nl- $($verdict.Problems -join "$nl- ")"
+    }
     if ($WithoutMod) {
-        if ($loadedLine) { throw "$BandId/$Loader still loaded the mod after its JAR was removed." }
-        if (-not $stopSent) { throw "$BandId/$Loader could not be stopped over RCON." }
-        if ($log -notmatch 'Stopping (the )?server') { throw "$BandId/$Loader did not log a clean shutdown." }
         Write-Host "$BandId/$Loader OK: the world loaded and a player joined without the mod (S10)." -ForegroundColor Green
         return
     }
-    if (-not $loadedLine) { throw "$BandId/$Loader started, but the log has no '$expectedLine' line." }
-    if (-not $stopSent) { throw "$BandId/$Loader could not be stopped over RCON." }
-    if ($log -notmatch 'Stopping (the )?server') { throw "$BandId/$Loader did not log a clean shutdown." }
-    Write-Host "  log: $($loadedLine.Trim())"
+    Write-Host "  log: $($verdict.LoadedLine.Trim())"
     Write-Host "$BandId/$Loader OK: the release JAR loaded on a real dedicated server, which then stopped cleanly." -ForegroundColor Green
 }
 

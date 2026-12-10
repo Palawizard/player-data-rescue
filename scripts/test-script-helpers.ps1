@@ -73,6 +73,48 @@ try {
     if ($absent) {
         Assert-That ((Get-ErrorMessage { Assert-BandSelection -OnlyBands @($band.id) -OnlyLoaders @($absent) }) -like 'No band and loader match*') 'Assert-BandSelection refuses a filter that selects nothing'
     }
+
+    # Real smoke boots trimmed to the boot, a few scenario lines and the shutdown (scripts/fixtures/README.md).
+    $nl = [Environment]::NewLine
+    $boots = @(
+        @{ Name = 'NeoForge 1.21.1'; File = 'neoforge-1.21.1-boot.log'; Loaded = '[playerdatarescue] loaded on neoforge, band 1.21-1.21.4' }
+        @{ Name = 'Fabric 26.3'; File = 'fabric-26.3-boot.log'; Loaded = '[playerdatarescue] loaded on fabric, band 26.3' }
+    )
+    foreach ($boot in $boots) {
+        $bootLog = Get-Content -LiteralPath (Join-Path $PSScriptRoot "fixtures/$($boot.File)") -Raw
+        $bootLines = @($bootLog -split "`r?`n")
+        $doneAt = @(0..($bootLines.Count - 1) | Where-Object { $bootLines[$_] -match 'Done \(' })[0]
+        $modWarning = @($bootLines | Where-Object { $_ -match '/WARN\]: .*\[playerdatarescue\]|\[playerdatarescue/\]: .*' -and $_ -match '/WARN\]' })[0]
+        function Get-BootVerdict {
+            param([hashtable]$Change = @{})
+            $verdictArgs = @{ Log = $bootLog; ModId = 'playerdatarescue'; ExpectedLine = $boot.Loaded; WithoutMod = $false
+                Started = $true; StopSent = $true; ScenarioError = ''; OutputTail = '' }
+            foreach ($key in $Change.Keys) { $verdictArgs[$key] = $Change[$key] }
+            return Get-SmokeVerdict @verdictArgs
+        }
+        function Test-OneProblem {
+            param([hashtable]$Change, [string]$Like, [string]$Name)
+            $problems = @((Get-BootVerdict $Change).Problems)
+            Assert-That (($problems.Count -eq 1) -and ($problems[0] -like $Like)) "$($boot.Name): $Name"
+            if ($problems.Count -ne 1) { Write-Host "     problems: $($problems -join ' | ')" }
+        }
+        $verdict = Get-BootVerdict
+        Assert-That ((@($verdict.Problems).Count -eq 0) -and ($verdict.LoadedLine.EndsWith($boot.Loaded))) "$($boot.Name): a clean boot passes, with the mod's warnings of the scenarios"
+        Assert-That ([bool]$modWarning) "$($boot.Name): the fixture has a warning of the mod during the scenarios"
+        # Seen on the Forge bands before pack.mcmeta was added (2026-11-24 smoke logs).
+        $packLine = '[24nov.2026 15:32:16.277] [main/WARN] [net.minecraft.server.packs.repository.Pack/]: Missing metadata in pack mod:playerdatarescue'
+        $withPack = ($bootLines[0..($doneAt - 1)] + $packLine + $bootLines[$doneAt..($bootLines.Count - 1)]) -join $nl
+        Test-OneProblem @{ Log = $withPack } '*about the mod: *Missing metadata in pack mod:playerdatarescue' 'a loader warning about the mod resources fails'
+        $warnAtBoot = ($bootLines[0..($doneAt - 1)] + $modWarning + $bootLines[$doneAt..($bootLines.Count - 1)]) -join $nl
+        Test-OneProblem @{ Log = $warnAtBoot } '*about the mod: *' "a warning of the mod while the server boots fails"
+        Test-OneProblem @{ Log = "$bootLog$modWarning" } '*about the mod: *' "a warning of the mod while the server stops fails"
+        Test-OneProblem @{ Log = $bootLog.Replace($boot.Loaded, '[playerdatarescue] starting') } "*has no*line." 'a boot without the loaded line fails'
+        Test-OneProblem @{ WithoutMod = $true } '*still loaded the mod*' 'the run without the release JAR fails when the mod loaded'
+        Test-OneProblem @{ StopSent = $false } '*could not be stopped over RCON*' 'a server RCON could not stop fails'
+        Test-OneProblem @{ ScenarioError = 'S1 failed' } 'S1 failed' 'a failed scenario is reported'
+    }
+    $problems = @((Get-SmokeVerdict -Log '' -ModId 'playerdatarescue' -ExpectedLine 'x' -WithoutMod $false -Started $false -StopSent $false -ScenarioError '' -OutputTail 'Caused by: java.lang.NullPointerException').Problems)
+    Assert-That (($problems.Count -eq 1) -and ($problems[0] -like '*never reached*NullPointerException')) 'a server that never started fails and shows its output'
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force
 }

@@ -1,0 +1,44 @@
+[16:13:36] [main/INFO]: Loading Minecraft 26.3 with Fabric Loader 0.20.1
+[16:13:36] [main/INFO]: Mappings not present!
+[16:13:36] [main/INFO]: Loading 6 mods:
+	- fabricloader 0.20.1
+	   \-- mixinextras 0.5.5
+	- java 25
+	- minecraft 26.3
+	- pdrtest 0.0.0
+	- playerdatarescue 0.1.0
+[16:13:37] [main/INFO]: Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.5.5).
+[16:13:39] [main/INFO]: [pdrtest] loaded on fabric 26.3
+[16:13:39] [main/INFO]: [playerdatarescue] loaded on fabric, band 26.3
+[16:13:39] [main/INFO]: Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[16:13:39] [Worker-Main-2/INFO]: No existing world data, creating new world
+[16:13:40] [Worker-Main-4/INFO]: Loaded 1866 advancements
+[16:13:40] [Server thread/INFO]: Starting minecraft server version 26.3
+[16:13:40] [Server thread/INFO]: Loading properties
+[16:13:40] [Server thread/INFO]: Default game type: SURVIVAL
+[16:13:40] [Server thread/INFO]: Generating keypair
+[16:13:40] [Server thread/INFO]: Starting Minecraft server on *:25566
+[16:13:40] [Server thread/WARN]: **** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!
+[16:13:40] [Server thread/WARN]: The server will make no attempt to authenticate usernames. Beware.
+[16:13:40] [Server thread/WARN]: While this makes the game possible to play without internet access, it also opens up the ability for hackers to connect with any username they choose.
+[16:13:40] [Server thread/WARN]: To change this, set "online-mode" to "true" in the server.properties file.
+[16:13:40] [Server thread/INFO]: Preparing level "smokeworld"
+[16:13:40] [Server thread/INFO]: Selecting global world spawn...
+[16:13:42] [Server thread/INFO]: Loading 0 persistent chunks...
+[16:13:42] [Server thread/INFO]: Preparing spawn area: 100%
+[16:13:42] [Server thread/INFO]: Time elapsed: 1573 ms
+[16:13:42] [Server thread/INFO]: Done (1.697s)! For help, type "help"
+ServerPlayer['S2Bot'/641, l='ServerLevel[smokeworld]', x=102.50, y=78.00, z=99.50]: Expected field 'pdrtest:broken' to contain value of type STRING, but got INT
+[16:14:14] [Server thread/WARN]: [playerdatarescue] S2Bot could not join (net.minecraft.ReportedException: Loading entity NBT, caused by java.lang.IllegalStateException: pdrtest: deliberate failure: reading attachment pdrtest:broken of S2Bot); rescuing, incident ./smokeworld/./playerdatarescue/422e1f9b-773c-337f-ba88-76d471030d8a/20261124-161414
+[16:14:14] [Server thread/INFO]: S2Bot[/127.0.0.1:43034] logged in with entity id 643 at (102.5, 78.0, 99.5)
+[16:14:14] [Server thread/INFO]: System chat: S2Bot joined the game
+[16:20:16] [RCON Listener #1/INFO]: Thread RCON Client /127.0.0.1 started
+[16:20:16] [Server thread/INFO]: System chat: [Rcon: Stopping the server]
+[16:20:16] [RCON Client /127.0.0.1 #31/INFO]: Thread RCON Client /127.0.0.1 shutting down
+[16:20:16] [Server thread/INFO]: Stopping server
+[16:20:16] [Server thread/INFO]: Saving players
+[16:20:16] [Server thread/INFO]: Saving worlds
+[16:20:16] [Server thread/INFO]: Saving chunks for level 'ServerLevel[smokeworld]'/minecraft:overworld
+[16:20:16] [Server thread/INFO]: Saving chunks for level 'ServerLevel[smokeworld]'/minecraft:the_nether
+[16:20:16] [Server thread/INFO]: Saving chunks for level 'ServerLevel[smokeworld]'/minecraft:the_end
+[16:20:16] [Server thread/INFO]: Thread RCON Listener stopped

@@ -22,3 +22,59 @@ function Get-SmokeServerProperties {
         'level-name=smokeworld'
     )
 }
+
+function Get-ModWarnings {
+    # Loader and Mixin warnings about the mod's resources anywhere in the log, and the mod's own
+    # warnings and errors while the server boots (up to the "Done" line) or stops. In between,
+    # the scenarios make the mod warn on purpose and check those lines themselves.
+    param([string[]]$Lines, [string]$ModId)
+    $id = [regex]::Escape($ModId)
+    $done = -1
+    $stop = -1
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        if ($done -lt 0 -and $Lines[$i] -match 'Done \([^)]+\)! For help') { $done = $i }
+        elseif ($done -ge 0 -and $stop -lt 0 -and $Lines[$i] -match 'Stopping (the )?server') { $stop = $i }
+    }
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        $line = $Lines[$i]
+        if ($line -notmatch '/(WARN|ERROR)\]') { continue }
+        $aboutResources = $line -match "(mod:$id\b|$id\.mixins\.json|$id\.refmap\.json)"
+        $outsideScenarios = ($done -lt 0) -or ($i -le $done) -or ($stop -ge 0 -and $i -ge $stop)
+        $fromMod = $line -match "(\[$id/|\[$id\])"
+        if ($aboutResources -or ($outsideScenarios -and $fromMod)) { $line.Trim() }
+    }
+}
+
+function Get-SmokeVerdict {
+    # Decides one boot of the smoke server from its log and from what the run saw. Returns the
+    # problems found (none for a pass) and the mod's loaded line.
+    param(
+        [string]$Log,
+        [string]$ModId,
+        [string]$ExpectedLine,
+        [bool]$WithoutMod,
+        [bool]$Started,
+        [bool]$StopSent,
+        [string]$ScenarioError,
+        [string]$OutputTail
+    )
+    $problems = New-Object System.Collections.Generic.List[string]
+    $lines = @($Log -split "`r?`n")
+    $loadedLine = $lines | Where-Object { $_.Contains($ExpectedLine) } | Select-Object -First 1
+    if (-not $Started) {
+        $problems.Add("never reached 'Done! For help'.$([Environment]::NewLine)$OutputTail")
+        return @{ Problems = $problems.ToArray(); LoadedLine = $loadedLine }
+    }
+    if ($ScenarioError) { $problems.Add($ScenarioError) }
+    if ($WithoutMod) {
+        if ($loadedLine) { $problems.Add('still loaded the mod after its JAR was removed.') }
+    } elseif (-not $loadedLine) {
+        $problems.Add("started, but the log has no '$ExpectedLine' line.")
+    }
+    if (-not $StopSent) { $problems.Add('could not be stopped over RCON.') }
+    elseif ($Log -notmatch 'Stopping (the )?server') { $problems.Add('did not log a clean shutdown.') }
+    foreach ($warning in @(Get-ModWarnings -Lines $lines -ModId $ModId)) {
+        $problems.Add("logged a warning or an error about the mod: $warning")
+    }
+    return @{ Problems = $problems.ToArray(); LoadedLine = $loadedLine }
+}
