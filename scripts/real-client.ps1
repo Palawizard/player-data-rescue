@@ -225,7 +225,7 @@ function Test-RealClientFalls {
 # The real client scenarios of a dedicated server, run by prod-smoke.ps1 -RealClient after the
 # join client scenarios. Uses from smoke-scenarios.ps1: Invoke-PrepareJoin, Set-PlayerModes,
 # Invoke-RconCommand, Get-LatestLogLength, Wait-ForLog, Get-LogSince, Test-ScenarioIncidents,
-# Get-PlayerIncidents and $playerMessage.
+# Get-PlayerIncidents, Get-OpAnswer and $playerMessage.
 $realClientScenarios = @(
     # S2 with a real client: the rescued player's message. On NeoForge the game skips the
     # attachment itself (T4), so there is no rescue to see.
