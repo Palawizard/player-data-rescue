@@ -14,6 +14,75 @@ function Get-ErrorMessage {
     try { $null = & $Script; return $null } catch { return $_.Exception.Message }
 }
 
+# Fake RCON server run in a background runspace. It answers the login and the command with
+# 'pong' and counts connections and commands. 'drop-first' closes the first connection before
+# the login answer; 'drop-after-command' reads the command and closes without answering.
+$fakeRconServer = {
+    param($Listener, $Mode, $Stats)
+    function Read-Exact($Stream, $Count) {
+        $buffer = New-Object byte[] $Count
+        $offset = 0
+        while ($offset -lt $Count) {
+            $read = $Stream.Read($buffer, $offset, $Count - $offset)
+            if ($read -le 0) { return $null }
+            $offset += $read
+        }
+        return , $buffer
+    }
+    function Read-Packet($Stream) {
+        $length = Read-Exact $Stream 4
+        if ($null -eq $length) { return $null }
+        $payload = Read-Exact $Stream ([BitConverter]::ToInt32($length, 0))
+        if ($null -eq $payload) { return $null }
+        return [BitConverter]::ToInt32($payload, 0)
+    }
+    function Write-Packet($Stream, $Id, $Body) {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
+        $packet = New-Object byte[] (14 + $bytes.Length)
+        [Array]::Copy([BitConverter]::GetBytes([int](10 + $bytes.Length)), 0, $packet, 0, 4)
+        [Array]::Copy([BitConverter]::GetBytes([int]$Id), 0, $packet, 4, 4)
+        [Array]::Copy($bytes, 0, $packet, 12, $bytes.Length)
+        $Stream.Write($packet, 0, $packet.Length)
+    }
+    while ($true) {
+        try { $client = $Listener.AcceptTcpClient() } catch { return }
+        $Stats.Connections++
+        try {
+            if ($Mode -eq 'drop-first' -and $Stats.Connections -eq 1) { continue }
+            $stream = $client.GetStream()
+            $loginId = Read-Packet $stream
+            if ($null -eq $loginId) { continue }
+            Write-Packet $stream $loginId ''
+            $commandId = Read-Packet $stream
+            if ($null -eq $commandId) { continue }
+            $Stats.Commands++
+            if ($Mode -eq 'drop-after-command') { continue }
+            Write-Packet $stream $commandId 'pong'
+        } finally { $client.Close() }
+    }
+}
+
+function Test-FakeRcon {
+    # Runs Invoke-Rcon against the fake server and returns its answer or error and the counters.
+    param([string]$Mode, [int]$Retries)
+    $listener = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Loopback), 0
+    $listener.Start()
+    $stats = [hashtable]::Synchronized(@{ Connections = 0; Commands = 0 })
+    $shell = [powershell]::Create()
+    [void]$shell.AddScript($fakeRconServer).AddArgument($listener).AddArgument($Mode).AddArgument($stats)
+    $handle = $shell.BeginInvoke()
+    try {
+        $port = $listener.LocalEndpoint.Port
+        $script:answer = $null
+        $errorMessage = Get-ErrorMessage { $script:answer = Invoke-Rcon -Port $port -Password 'p' -Command 'ping' -Retries $Retries }
+        return @{ Answer = $script:answer; Error = $errorMessage; Connections = $stats.Connections; Commands = $stats.Commands }
+    } finally {
+        $listener.Stop()
+        [void]$shell.EndInvoke($handle)
+        $shell.Dispose()
+    }
+}
+
 $dir = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Path $dir | Out-Null
 try {
@@ -110,7 +179,7 @@ try {
         Test-OneProblem @{ Log = "$bootLog$modWarning" } '*about the mod: *' "a warning of the mod while the server stops fails"
         Test-OneProblem @{ Log = $bootLog.Replace($boot.Loaded, '[playerdatarescue] starting') } "*has no*line." 'a boot without the loaded line fails'
         Test-OneProblem @{ WithoutMod = $true } '*still loaded the mod*' 'the run without the release JAR fails when the mod loaded'
-        Test-OneProblem @{ StopSent = $false } '*could not be stopped over RCON*' 'a server RCON could not stop fails'
+        Test-OneProblem @{ StopSent = $false; StopError = 'Connection refused' } '*could not be stopped over RCON: Connection refused' 'a server RCON could not stop fails'
         Test-OneProblem @{ ScenarioError = 'S1 failed' } 'S1 failed' 'a failed scenario is reported'
     }
     $problems = @((Get-SmokeVerdict -Log '' -ModId 'playerdatarescue' -ExpectedLine 'x' -WithoutMod $false -Started $false -StopSent $false -ScenarioError '' -OutputTail 'Caused by: java.lang.NullPointerException').Problems)
@@ -143,6 +212,17 @@ try {
         $fakeServer.Dispose()
     }
     Assert-That (($botRun.Output -match 'truncated 2-byte packet in phase LOGIN') -and ($botRun.Code -eq 4)) "the join client reports a truncated packet ($($botRun.Output.Trim()))"
+
+    # A port nothing listens on: taken from a listener stopped right away.
+    $probe = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Loopback), 0
+    $probe.Start()
+    $closedPort = $probe.LocalEndpoint.Port
+    $probe.Stop()
+    Assert-That ((Get-ErrorMessage { Invoke-Rcon -Port $closedPort -Password 'p' -Command 'ping' -Retries 1 }) -like '*no login after 2 attempt(s)*') 'Invoke-Rcon gives up on a closed port after its retries'
+    $result = Test-FakeRcon -Mode 'drop-first' -Retries 3
+    Assert-That (($result.Answer -eq 'pong') -and ($result.Connections -eq 2) -and ($result.Commands -eq 1)) 'Invoke-Rcon retries a login the server dropped'
+    $result = Test-FakeRcon -Mode 'drop-after-command' -Retries 3
+    Assert-That (($result.Error -like "RCON 'ping'*failed*") -and ($result.Connections -eq 1) -and ($result.Commands -eq 1)) 'Invoke-Rcon never sends a command twice'
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force
 }

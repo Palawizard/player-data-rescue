@@ -138,42 +138,6 @@ function Reset-ServerState {
     }
 }
 
-function Read-ExactBytes {
-    param([System.IO.Stream]$Stream, [int]$Count)
-    $buffer = New-Object byte[] $Count
-    $offset = 0
-    while ($offset -lt $Count) {
-        $read = $Stream.Read($buffer, $offset, $Count - $offset)
-        if ($read -le 0) { throw 'RCON connection closed.' }
-        $offset += $read
-    }
-    return , $buffer
-}
-
-function Send-RconPacket {
-    param([System.IO.Stream]$Stream, [int]$RequestId, [int]$Type, [string]$Body)
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
-    $length = 4 + 4 + $bytes.Length + 2
-    $packet = New-Object byte[] (4 + $length)
-    [Array]::Copy([BitConverter]::GetBytes([int]$length), 0, $packet, 0, 4)
-    [Array]::Copy([BitConverter]::GetBytes($RequestId), 0, $packet, 4, 4)
-    [Array]::Copy([BitConverter]::GetBytes($Type), 0, $packet, 8, 4)
-    [Array]::Copy($bytes, 0, $packet, 12, $bytes.Length)
-    $Stream.Write($packet, 0, $packet.Length)
-    $Stream.Flush()
-}
-
-function Read-RconPacketId {
-    param([System.IO.Stream]$Stream)
-    $lengthBytes = Read-ExactBytes -Stream $Stream -Count 4
-    $payload = Read-ExactBytes -Stream $Stream -Count ([BitConverter]::ToInt32($lengthBytes, 0))
-    return [BitConverter]::ToInt32($payload, 0)
-}
-
-function Stop-ServerWithRcon {
-    Invoke-RconCommand -Command 'stop' | Out-Null
-}
-
 function Get-ServerLog {
     $latest = Join-Path $serverDir 'logs/latest.log'
     $stdout = Join-Path $serverDir 'smoke.stdout.log'
@@ -207,7 +171,7 @@ function Invoke-Server {
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $started = $false
     $stopSent = $false
-    $rconFailures = 0
+    $stopError = $null
     $scenariosDone = [bool]$SkipScenarios -and -not $WithoutMod
     $scenarioError = $null
     try {
@@ -226,10 +190,12 @@ function Invoke-Server {
                     catch { $scenarioError = (@($scenarioError, $_.Exception.Message) | Where-Object { $_ }) -join [Environment]::NewLine }
                 }
             }
-            if ($started -and -not $stopSent) {
-                # The RCON listener can open a little after the "Done" line.
-                try { Stop-ServerWithRcon; $stopSent = $true }
-                catch { $rconFailures++; if ($rconFailures -gt 30) { throw "RCON stop failed: $($_.Exception.Message)" } }
+            if ($started) {
+                try {
+                    Invoke-Rcon -Port $RconPort -Password $rconPassword -Command 'stop' -Retries 30 | Out-Null
+                    $stopSent = $true
+                } catch { $stopError = $_.Exception.Message }
+                break
             }
             Start-Sleep -Seconds 1
         }
@@ -248,7 +214,7 @@ function Invoke-Server {
     $log = if (Test-Path -LiteralPath $latest) { Get-Content -LiteralPath $latest -Raw } else { Get-ServerLog }
     $tail = (Get-Content -LiteralPath $stderr -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
     $verdict = Get-SmokeVerdict -Log $log -ModId $modId -ExpectedLine $expectedLine -WithoutMod ([bool]$WithoutMod) `
-        -Started $started -StopSent $stopSent -ScenarioError $scenarioError -OutputTail $tail
+        -Started $started -StopSent $stopSent -StopError $stopError -ScenarioError $scenarioError -OutputTail $tail
     $run = if ($WithoutMod) { 'run without the release JAR (S10)' } else { 'run with the release JAR' }
     if ($verdict.Problems.Count -gt 0) {
         $nl = [Environment]::NewLine

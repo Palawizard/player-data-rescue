@@ -55,6 +55,7 @@ function Get-SmokeVerdict {
         [bool]$WithoutMod,
         [bool]$Started,
         [bool]$StopSent,
+        [string]$StopError,
         [string]$ScenarioError,
         [string]$OutputTail
     )
@@ -71,10 +72,80 @@ function Get-SmokeVerdict {
     } elseif (-not $loadedLine) {
         $problems.Add("started, but the log has no '$ExpectedLine' line.")
     }
-    if (-not $StopSent) { $problems.Add('could not be stopped over RCON.') }
+    if (-not $StopSent) { $problems.Add("could not be stopped over RCON: $StopError") }
     elseif ($Log -notmatch 'Stopping (the )?server') { $problems.Add('did not log a clean shutdown.') }
     foreach ($warning in @(Get-ModWarnings -Lines $lines -ModId $ModId)) {
         $problems.Add("logged a warning or an error about the mod: $warning")
     }
     return @{ Problems = $problems.ToArray(); LoadedLine = $loadedLine }
+}
+
+function Read-ExactBytes {
+    param([System.IO.Stream]$Stream, [int]$Count)
+    $buffer = New-Object byte[] $Count
+    $offset = 0
+    while ($offset -lt $Count) {
+        $read = $Stream.Read($buffer, $offset, $Count - $offset)
+        if ($read -le 0) { throw 'RCON connection closed.' }
+        $offset += $read
+    }
+    return , $buffer
+}
+
+function Send-RconPacket {
+    param([System.IO.Stream]$Stream, [int]$RequestId, [int]$Type, [string]$Body)
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
+    $length = 4 + 4 + $bytes.Length + 2
+    $packet = New-Object byte[] (4 + $length)
+    [Array]::Copy([BitConverter]::GetBytes([int]$length), 0, $packet, 0, 4)
+    [Array]::Copy([BitConverter]::GetBytes($RequestId), 0, $packet, 4, 4)
+    [Array]::Copy([BitConverter]::GetBytes($Type), 0, $packet, 8, 4)
+    [Array]::Copy($bytes, 0, $packet, 12, $bytes.Length)
+    $Stream.Write($packet, 0, $packet.Length)
+    $Stream.Flush()
+}
+
+function Read-RconPacket {
+    param([System.IO.Stream]$Stream)
+    $lengthBytes = Read-ExactBytes -Stream $Stream -Count 4
+    $payload = Read-ExactBytes -Stream $Stream -Count ([BitConverter]::ToInt32($lengthBytes, 0))
+    return @{
+        Id   = [BitConverter]::ToInt32($payload, 0)
+        Body = [System.Text.Encoding]::UTF8.GetString($payload, 8, $payload.Length - 10)
+    }
+}
+
+function Invoke-Rcon {
+    # Sends one command and returns the server's answer. The listener opens a little after the
+    # "Done" line, so the connection and the login can be retried; the command is sent once
+    # only, since sending it again could run it twice.
+    param([int]$Port, [string]$Password, [string]$Command, [int]$Retries = 0)
+    $attempt = 0
+    while ($true) {
+        $client = New-Object System.Net.Sockets.TcpClient
+        try {
+            $client.Connect('127.0.0.1', $Port)
+            $stream = $client.GetStream()
+            $stream.ReadTimeout = 10000
+            Send-RconPacket -Stream $stream -RequestId 1 -Type 3 -Body $Password
+            $loginId = (Read-RconPacket -Stream $stream).Id
+            break
+        } catch {
+            $client.Dispose()
+            $attempt++
+            if ($attempt -gt $Retries) {
+                throw "RCON on port ${Port}: no login after $attempt attempt(s): $($_.Exception.Message)"
+            }
+            Start-Sleep -Seconds 1
+        }
+    }
+    try {
+        if ($loginId -ne 1) { throw 'wrong password.' }
+        Send-RconPacket -Stream $stream -RequestId 2 -Type 2 -Body $Command
+        return (Read-RconPacket -Stream $stream).Body
+    } catch {
+        throw "RCON '$Command' on port ${Port} failed: $($_.Exception.Message)"
+    } finally {
+        $client.Dispose()
+    }
 }

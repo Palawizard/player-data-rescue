@@ -6,7 +6,7 @@
 # the rescue wrote under <world>/playerdatarescue are checked against the SPEC scenarios.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 # Uses from prod-smoke.ps1: $band, $BandId, $Loader, $serverDir, $javaExe, $ServerPort,
-# $RconPort, $rconPassword, and Read-ExactBytes, Send-RconPacket, Read-RconPacketId.
+# $RconPort, $rconPassword, and Invoke-Rcon (smoke-helpers.ps1).
 # S13 and S14 also check the recurring record (smoke-recurring.ps1).
 # Proof is a test mod log line expected while preparing; JoinProof is expected at each
 # later join, so a scenario cannot pass without the failure it is meant to cause. After the
@@ -118,27 +118,9 @@ function Set-PlayerModes {
     Set-Content -LiteralPath (Join-Path $serverDir 'pdrtest.properties') -Value $lines -Encoding ascii
 }
 
-function Read-RconResponse {
-    param([System.IO.Stream]$Stream)
-    $lengthBytes = Read-ExactBytes -Stream $Stream -Count 4
-    $payload = Read-ExactBytes -Stream $Stream -Count ([BitConverter]::ToInt32($lengthBytes, 0))
-    return [System.Text.Encoding]::UTF8.GetString($payload, 8, $payload.Length - 10)
-}
-
 function Invoke-RconCommand {
     param([string]$Command)
-    $client = New-Object System.Net.Sockets.TcpClient
-    try {
-        $client.Connect('127.0.0.1', $RconPort)
-        $stream = $client.GetStream()
-        $stream.ReadTimeout = 10000
-        Send-RconPacket -Stream $stream -RequestId 1 -Type 3 -Body $rconPassword
-        if ((Read-RconPacketId -Stream $stream) -ne 1) { throw 'RCON authentication failed.' }
-        Send-RconPacket -Stream $stream -RequestId 2 -Type 2 -Body $Command
-        return Read-RconResponse -Stream $stream
-    } finally {
-        $client.Dispose()
-    }
+    return Invoke-Rcon -Port $RconPort -Password $rconPassword -Command $Command
 }
 
 function Get-LatestLogLength {
