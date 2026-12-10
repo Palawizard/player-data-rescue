@@ -1,6 +1,6 @@
 # Script test fixtures
 
-Server logs of real smoke runs (`scripts/prod-smoke.ps1`, 2026-11-24), cut down for `scripts/test-script-helpers.ps1`. Each file keeps the boot up to the "Done" line, five lines around the mod's first scenario warning and the shutdown. Lines holding a local path were removed.
+Server logs of real smoke runs (`scripts/prod-smoke.ps1`, 2026-11-24), cut down for `scripts/test-script-helpers.ps1`. Each file keeps the boot up to the "Done" line, a few lines around the mod's first scenario warning and the shutdown. Lines holding a local path or describing the machine (JVM, operating system) were removed.
 
 | File | Run |
 |---|---|

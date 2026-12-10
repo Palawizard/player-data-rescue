@@ -170,13 +170,13 @@ try {
         $verdict = Get-BootVerdict
         Assert-That ((@($verdict.Problems).Count -eq 0) -and ($verdict.LoadedLine.EndsWith($boot.Loaded))) "$($boot.Name): a clean boot passes, with the mod's warnings of the scenarios"
         Assert-That ([bool]$modWarning) "$($boot.Name): the fixture has a warning of the mod during the scenarios"
-        # Seen on the Forge bands before pack.mcmeta was added (2026-11-24 smoke logs).
-        $packLine = '[24nov.2026 15:32:16.277] [main/WARN] [net.minecraft.server.packs.repository.Pack/]: Missing metadata in pack mod:playerdatarescue'
+        # Copied from a Forge 26.3 smoke log of 2026-11-24: the release JAR had no pack.mcmeta yet.
+        $packLine = '[24nov.2026 16:06:27.947] [main/WARN] [net.minecraft.server.packs.repository.Pack/]: Missing metadata in pack mod:playerdatarescue'
         $withPack = ($bootLines[0..($doneAt - 1)] + $packLine + $bootLines[$doneAt..($bootLines.Count - 1)]) -join $nl
         Test-OneProblem @{ Log = $withPack } '*about the mod: *Missing metadata in pack mod:playerdatarescue' 'a loader warning about the mod resources fails'
         $warnAtBoot = ($bootLines[0..($doneAt - 1)] + $modWarning + $bootLines[$doneAt..($bootLines.Count - 1)]) -join $nl
         Test-OneProblem @{ Log = $warnAtBoot } '*about the mod: *' "a warning of the mod while the server boots fails"
-        Test-OneProblem @{ Log = "$bootLog$modWarning" } '*about the mod: *' "a warning of the mod while the server stops fails"
+        Test-OneProblem @{ Log = "$bootLog$nl$modWarning" } '*about the mod: *' "a warning of the mod while the server stops fails"
         Test-OneProblem @{ Log = $bootLog.Replace($boot.Loaded, '[playerdatarescue] starting') } "*has no*line." 'a boot without the loaded line fails'
         Test-OneProblem @{ WithoutMod = $true } '*still loaded the mod*' 'the run without the release JAR fails when the mod loaded'
         Test-OneProblem @{ StopSent = $false; StopError = 'Connection refused' } '*could not be stopped over RCON: Connection refused' 'a server RCON could not stop fails'
