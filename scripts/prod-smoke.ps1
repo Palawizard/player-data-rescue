@@ -28,6 +28,7 @@ param(
 # replays some of them after the join client.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'smoke-helpers.ps1')
 . (Join-Path $PSScriptRoot 'smoke-scenarios.ps1')
 . (Join-Path $PSScriptRoot 'smoke-recurring.ps1')
 . (Join-Path $PSScriptRoot 'real-client.ps1')
@@ -113,21 +114,8 @@ function Get-InstallerLaunchArgs {
 
 function Write-ServerConfig {
     Set-Content -LiteralPath (Join-Path $serverDir 'eula.txt') -Value 'eula=true' -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $serverDir 'server.properties') -Encoding ascii -Value @(
-        'online-mode=false'
-        'white-list=false'
-        "server-port=$ServerPort"
-        'enable-rcon=true'
-        "rcon.port=$RconPort"
-        "rcon.password=$rconPassword"
-        'view-distance=4'
-        'simulation-distance=4'
-        'spawn-protection=0'
-        # The join client never falls: on a world whose spawn is above the ground, the server
-        # would kick it for flying before a scenario ends.
-        'allow-flight=true'
-        'level-name=smokeworld'
-    )
+    Set-Content -LiteralPath (Join-Path $serverDir 'server.properties') -Encoding ascii -Value (
+        Get-SmokeServerProperties -ServerPort $ServerPort -RconPort $RconPort -RconPassword $rconPassword)
 }
 
 function Reset-ServerState {

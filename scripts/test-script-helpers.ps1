@@ -2,6 +2,7 @@
 # behaviour differs between Windows PowerShell 5.1 and PowerShell 7. CI runs it with both.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'smoke-helpers.ps1')
 $failures = 0
 function Assert-That {
     param([bool]$Condition, [string]$Name)
@@ -60,6 +61,9 @@ try {
     $compat = Invoke-NativeCapture -FilePath $shellExe -Arguments @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'check-powershell-compat.ps1'))
     $global:LASTEXITCODE = 0
     Assert-That (($compat.Code -eq 0) -and ($compat.Output -match 'Checked [1-9][0-9]* script')) "check-powershell-compat.ps1 finds the scripts folder by itself ($($compat.Output.Trim()))"
+
+    $properties = @(Get-SmokeServerProperties -ServerPort 25566 -RconPort 25576 -RconPassword 'p')
+    Assert-That ($properties -contains 'server-ip=127.0.0.1') 'the smoke server and its RCON listen on 127.0.0.1 only'
 
     Assert-That ($null -eq (Get-ErrorMessage { Assert-BandSelection })) 'Assert-BandSelection accepts no filter'
     Assert-That ($null -eq (Get-ErrorMessage { Assert-BandSelection -OnlyBands @($band.id) })) 'Assert-BandSelection accepts a known band'
