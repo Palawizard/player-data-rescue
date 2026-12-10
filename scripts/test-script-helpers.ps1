@@ -198,33 +198,42 @@ try {
     $problems = @((Get-SmokeVerdict -Log '' -ModId 'playerdatarescue' -ExpectedLine 'x' -WithoutMod $false -Started $false -StopSent $false -ScenarioError '' -OutputTail 'Caused by: java.lang.NullPointerException').Problems)
     Assert-That (($problems.Count -eq 1) -and ($problems[0] -like '*never reached*NullPointerException')) 'a server that never started fails and shows its output'
 
-    # A fake server answers the join client's login with a disconnect packet whose reason says 5
-    # bytes and holds none: the client must report a truncated packet, not the server closing.
-    $listener = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Loopback), 0
-    $listener.Start()
-    $fakeServer = [powershell]::Create()
-    [void]$fakeServer.AddScript({
-            param($Listener)
-            $client = $Listener.AcceptTcpClient()
-            try {
-                $stream = $client.GetStream()
-                $buffer = New-Object byte[] 1024
-                [void]$stream.Read($buffer, 0, $buffer.Length)
-                $stream.Write([byte[]](2, 0, 5), 0, 3)
-                Start-Sleep -Seconds 2
-            } finally { $client.Close() }
-        }).AddArgument($listener)
-    $fakeHandle = $fakeServer.BeginInvoke()
-    try {
-        $botRun = Invoke-NativeCapture -FilePath (Get-JavaExe -Version 21) -Arguments @((Join-Path $ProjectRoot 'testmod/join-bot/JoinBot.java'),
-            '--port', "$($listener.LocalEndpoint.Port)", '--protocol', '767', '--name', 'TruncBot', '--timeout-seconds', '20')
-        $global:LASTEXITCODE = 0
-    } finally {
-        $listener.Stop()
-        [void]$fakeServer.EndInvoke($fakeHandle)
-        $fakeServer.Dispose()
+    # A fake server answers the join client's login with bytes that end too early: the client must
+    # report a truncated packet, not the server closing the connection.
+    function Invoke-JoinBotAgainst {
+        param([byte[]]$Answer)
+        $listener = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Loopback), 0
+        $listener.Start()
+        $fakeServer = [powershell]::Create()
+        [void]$fakeServer.AddScript({
+                param($Listener, $Answer)
+                $client = $Listener.AcceptTcpClient()
+                try {
+                    $stream = $client.GetStream()
+                    $buffer = New-Object byte[] 1024
+                    [void]$stream.Read($buffer, 0, $buffer.Length)
+                    $stream.Write($Answer, 0, $Answer.Length)
+                    Start-Sleep -Seconds 2
+                } finally { $client.Close() }
+            }).AddArgument($listener).AddArgument($Answer)
+        $fakeHandle = $fakeServer.BeginInvoke()
+        try {
+            $run = Invoke-NativeCapture -FilePath (Get-JavaExe -Version 21) -Arguments @((Join-Path $ProjectRoot 'testmod/join-bot/JoinBot.java'),
+                '--port', "$($listener.LocalEndpoint.Port)", '--protocol', '767', '--name', 'TruncBot', '--timeout-seconds', '20')
+            $global:LASTEXITCODE = 0
+            return $run
+        } finally {
+            $listener.Stop()
+            [void]$fakeServer.EndInvoke($fakeHandle)
+            $fakeServer.Dispose()
+        }
     }
+    # A login disconnect packet whose reason says 5 bytes and holds none.
+    $botRun = Invoke-JoinBotAgainst -Answer ([byte[]](2, 0, 5))
     Assert-That (($botRun.Output -match 'truncated 2-byte packet in phase LOGIN') -and ($botRun.Code -eq 4)) "the join client reports a truncated packet ($($botRun.Output.Trim()))"
+    # Set Compression (login packet 3) with threshold 0, then an empty frame.
+    $botRun = Invoke-JoinBotAgainst -Answer ([byte[]](2, 3, 0, 0))
+    Assert-That (($botRun.Output -match 'truncated 0-byte frame in phase LOGIN') -and ($botRun.Code -eq 4)) "the join client reports a truncated compressed frame ($($botRun.Output.Trim()))"
 
     # A port nothing listens on: taken from a listener stopped right away.
     $probe = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Loopback), 0

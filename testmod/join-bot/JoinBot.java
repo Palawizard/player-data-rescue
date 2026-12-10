@@ -570,7 +570,12 @@ public final class JoinBot {
             return frame;
         }
         DataInputStream frameIn = new DataInputStream(new ByteArrayInputStream(frame));
-        int dataLength = readVarInt(frameIn);
+        int dataLength;
+        try {
+            dataLength = readVarInt(frameIn);
+        } catch (EOFException e) {
+            throw new IOException("truncated " + length + "-byte frame in phase " + phase, e);
+        }
         byte[] rest = frameIn.readAllBytes();
         if (dataLength == 0) {
             return rest;
