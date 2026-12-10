@@ -76,7 +76,8 @@ function Get-SmokeVerdict {
     }
     if (-not $StopSent) { $problems.Add("could not be stopped over RCON: $StopError") }
     elseif ($Log -notmatch 'Stopping (the )?server') { $problems.Add('did not log a clean shutdown.') }
-    if ($Killed) { $problems.Add('did not exit on its own and was killed.') }
+    if ($Killed -and $null -eq $ExitCode) { $problems.Add('did not exit on its own, and is still running after the kill.') }
+    elseif ($Killed) { $problems.Add('did not exit on its own and was killed.') }
     elseif ($null -eq $ExitCode) { $problems.Add('left no exit code.') }
     elseif ($ExitCode -ne 0) { $problems.Add("exited with code $ExitCode.") }
     # Without the JAR, Forge warns that the world's data pack of the removed mod is missing: the

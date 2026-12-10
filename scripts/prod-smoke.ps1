@@ -194,10 +194,13 @@ function Invoke-Server {
                 }
             }
             if ($started) {
-                try {
-                    Invoke-Rcon -Port $RconPort -Password $rconPassword -Command 'stop' -Retries 30 | Out-Null
-                    $stopSent = $true
-                } catch { $stopError = $_.Exception.Message }
+                if ($process.HasExited) { $stopError = 'the server had already exited.' }
+                else {
+                    try {
+                        Invoke-Rcon -Port $RconPort -Password $rconPassword -Command 'stop' -Retries 30 | Out-Null
+                        $stopSent = $true
+                    } catch { $stopError = $_.Exception.Message }
+                }
                 break
             }
             Start-Sleep -Seconds 1
