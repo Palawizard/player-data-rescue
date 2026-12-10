@@ -115,13 +115,16 @@ try {
         Copy-Item -LiteralPath $jar -Destination $mods
         $loadedJars += Join-Path $mods (Split-Path -Leaf $jar)
     }
-    $key = Get-SmokeKey -JarPaths $built -InputHash 'inputs'
-    Assert-That (($key) -and ($key -eq (Get-SmokeKey -JarPaths $loadedJars -InputHash 'inputs'))) 'the smoke key of the built JARs equals the key of their copies the server loaded'
-    Assert-That ($key -ne (Get-SmokeKey -JarPaths $built -InputHash 'changed')) 'the smoke key changes when the input files change'
+    # prod-smoke.ps1 hashes the copies when it makes them; the S10 run then removes the release JAR.
+    $recorded = Get-FilesHash $loadedJars
+    Remove-Item -LiteralPath $loadedJars[0]
+    $key = Get-SmokeKey -JarHash (Get-FilesHash $built) -InputHash 'inputs'
+    Assert-That (($key) -and ($key -eq (Get-SmokeKey -JarHash $recorded -InputHash 'inputs'))) 'the smoke key of the built JARs equals the key recorded for the copies, after S10 removed one'
+    Assert-That ($key -ne (Get-SmokeKey -JarHash (Get-FilesHash $built) -InputHash 'changed')) 'the smoke key changes when the input files change'
     Set-Content -LiteralPath (Join-Path $libs 'mod.jar') -Value 'mod rebuilt' -Encoding ascii
-    Assert-That ($key -ne (Get-SmokeKey -JarPaths $built -InputHash 'inputs')) 'the smoke key changes when a JAR changes'
-    Assert-That ($null -eq (Get-SmokeKey -JarPaths $built -InputHash '')) 'no smoke key without the input hash'
-    Assert-That ($null -eq (Get-SmokeKey -JarPaths @($built[0], (Join-Path $libs 'none.jar')) -InputHash 'inputs')) 'no smoke key when a JAR is missing'
+    Assert-That ($key -ne (Get-SmokeKey -JarHash (Get-FilesHash $built) -InputHash 'inputs')) 'the smoke key changes when a JAR changes'
+    Assert-That ($null -eq (Get-SmokeKey -JarHash (Get-FilesHash $built) -InputHash '')) 'no smoke key without the input hash'
+    Assert-That ($null -eq (Get-SmokeKey -JarHash (Get-FilesHash @($built[0], (Join-Path $libs 'none.jar'))) -InputHash 'inputs')) 'no smoke key when a JAR is missing'
 
     # Same layout as the results.json that prod-smoke-all.ps1 writes.
     $one = Join-Path $dir 'one.json'

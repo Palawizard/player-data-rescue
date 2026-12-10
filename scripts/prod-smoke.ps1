@@ -129,8 +129,8 @@ function Reset-ServerState {
         $loaded += Join-Path $mods (Split-Path -Leaf $TestModJar)
     }
     # prod-smoke-all.ps1 records a pass for these copies, not for build/libs, which a build can
-    # replace while the server runs.
-    Set-Content -LiteralPath (Join-Path $serverDir 'smoke-jars.txt') -Value $loaded -Encoding utf8
+    # replace while the server runs. Hashed now: the S10 run removes the release JAR afterwards.
+    Set-Content -LiteralPath (Join-Path $serverDir 'smoke-jars.txt') -Value (Get-FilesHash $loaded) -Encoding ascii
     foreach ($stale in 'smokeworld', 'logs', 'crash-reports', 'pdrtest.properties') {
         $path = Join-Path $serverDir $stale
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
