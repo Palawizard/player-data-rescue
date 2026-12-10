@@ -193,7 +193,7 @@ function Invoke-Server {
                 }
             }
             if ($started) {
-                if ($process.HasExited) { $stopError = 'the server had already exited.' }
+                if ($process.HasExited) { $stopError = 'it exited before the stop command.' }
                 else {
                     try {
                         Invoke-Rcon -Port $RconPort -Password $rconPassword -Command 'stop' -Retries 30 | Out-Null
