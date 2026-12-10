@@ -46,6 +46,15 @@ try {
     $passed = Read-PassedSmokeKeys $three
     Assert-That (($passed.Count -eq 2) -and ($passed['b1/forge'] -eq 'k1') -and ($passed['b3/neoforge'] -eq 'k3')) 'results.json with several entries keeps the PASS ones'
 
+    # The loader installers write to stderr, which ends a 5.1 script under the 'Stop' preference
+    # that common.ps1 sets.
+    if ($OnWindows) { $capture = Invoke-NativeCapture -FilePath 'cmd.exe' -Arguments @('/c', 'echo out& echo err 1>&2& exit /b 3') }
+    else { $capture = Invoke-NativeCapture -FilePath 'sh' -Arguments @('-c', 'echo out; echo err >&2; exit 3') }
+    Assert-That ($capture.Code -eq 3) 'Invoke-NativeCapture returns the exit code of a command that writes to stderr'
+    Assert-That (($capture.Output -match 'out') -and ($capture.Output -match 'err')) 'Invoke-NativeCapture keeps stdout and stderr'
+    # CI shells end with 'exit $LASTEXITCODE': the 3 above must not become the script's result.
+    $global:LASTEXITCODE = 0
+
     Assert-That ($null -eq (Get-ErrorMessage { Assert-BandSelection })) 'Assert-BandSelection accepts no filter'
     Assert-That ($null -eq (Get-ErrorMessage { Assert-BandSelection -OnlyBands @($band.id) })) 'Assert-BandSelection accepts a known band'
     Assert-That ((Get-ErrorMessage { Assert-BandSelection -OnlyBands @('nope') }) -like 'Unknown band*') 'Assert-BandSelection refuses an unknown band'

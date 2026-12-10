@@ -127,6 +127,21 @@ function Invoke-Gradle {
     }
 }
 
+function Invoke-NativeCapture {
+    # Runs a native command and returns its exit code and output (stdout and stderr). Windows
+    # PowerShell 5.1 turns each stderr line of a redirected native command into an error record,
+    # which stops a script running with $ErrorActionPreference = 'Stop', so it is relaxed here.
+    param([string]$FilePath, [string[]]$Arguments)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = @(& $FilePath @Arguments 2>&1 | ForEach-Object { "$_" })
+        return @{ Code = $LASTEXITCODE; Output = ($output -join [Environment]::NewLine) }
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 function Get-SmokeInputFiles {
     # Every file besides the JARs that decides a smoke result: all the scripts (the smoke test
     # dot-sources several of them), the join client, the band's gradle.properties (loader
