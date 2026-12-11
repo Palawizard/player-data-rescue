@@ -169,6 +169,7 @@ function Invoke-Server {
     # Windows PowerShell 5.1 only reads ExitCode for a process whose handle was opened while it ran.
     $null = $process.Handle
     $killed = $false
+    $killError = $null
 
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $started = $false
@@ -213,7 +214,15 @@ function Invoke-Server {
         if (-not $process.HasExited) {
             Write-Host '  server still running, killing it'
             $killed = $true
-            try { $process.Kill($true) } catch { Invoke-NativeCapture -FilePath 'taskkill.exe' -Arguments @('/PID', "$($process.Id)", '/T', '/F') | Out-Null }
+            # Process.Kill(bool) does not exist on Windows PowerShell 5.1 (.NET Framework): taskkill
+            # stops the tree there.
+            try { $process.Kill($true) } catch {
+                $killError = $_.Exception.Message
+                if ($OnWindows) {
+                    $taskkill = Invoke-NativeCapture -FilePath 'taskkill.exe' -Arguments @('/PID', "$($process.Id)", '/T', '/F')
+                    if ($taskkill.Code -ne 0) { $killError += "; taskkill exited with code $($taskkill.Code): $($taskkill.Output.Trim())" }
+                }
+            }
             $process.WaitForExit(30000) | Out-Null
         }
     }
@@ -224,7 +233,7 @@ function Invoke-Server {
     $log = if (Test-Path -LiteralPath $latest) { Get-Content -LiteralPath $latest -Raw } else { Get-ServerLog }
     $tail = (Get-Content -LiteralPath $stderr -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
     $verdict = Get-SmokeVerdict -Log $log -ModId $modId -ExpectedLine $expectedLine -WithoutMod ([bool]$WithoutMod) `
-        -Started $started -StopSent $stopSent -ExitedBeforeStop $exitedBeforeStop -StopError $stopError -Killed $killed `
+        -Started $started -StopSent $stopSent -ExitedBeforeStop $exitedBeforeStop -StopError $stopError -Killed $killed -KillError $killError `
         -ExitCode $(if ($process.HasExited) { $process.ExitCode } else { $null }) -ScenarioError $scenarioError -OutputTail $tail
     $run = if ($WithoutMod) { 'run without the release JAR (S10)' } else { 'run with the release JAR' }
     if ($verdict.Problems.Count -gt 0) {

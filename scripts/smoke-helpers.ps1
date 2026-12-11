@@ -58,6 +58,7 @@ function Get-SmokeVerdict {
         [bool]$ExitedBeforeStop,
         [string]$StopError,
         [bool]$Killed,
+        [string]$KillError,
         $ExitCode,
         [string]$ScenarioError,
         [string]$OutputTail
@@ -78,7 +79,10 @@ function Get-SmokeVerdict {
     if ($ExitedBeforeStop) { $problems.Add('exited before the stop command.') }
     elseif (-not $StopSent) { $problems.Add("could not be stopped over RCON: $StopError") }
     elseif ($Log -notmatch 'Stopping (the )?server') { $problems.Add('did not log a clean shutdown.') }
-    if ($Killed -and $null -eq $ExitCode) { $problems.Add('did not exit on its own, and is still running after the kill.') }
+    if ($Killed -and $null -eq $ExitCode) {
+        $cause = if ($KillError) { " ($KillError)" } else { '' }
+        $problems.Add("did not exit on its own, and is still running after the kill$cause.")
+    }
     elseif ($Killed) { $problems.Add('did not exit on its own and was killed.') }
     elseif ($null -eq $ExitCode) { $problems.Add('left no exit code.') }
     elseif ($ExitCode -ne 0) { $problems.Add("exited with code $ExitCode.") }
