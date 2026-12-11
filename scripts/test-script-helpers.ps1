@@ -329,7 +329,8 @@ try {
     $result = Test-FakeRcon -Mode 'answer' -Pattern '^Made OpBot a server operator'
     Assert-That (($result.Error -like "RCON 'ping' answered 'pong', expected*") -and ($result.Commands -eq 1)) 'Invoke-Rcon fails on an unexpected answer'
     # Real answers: item, effect, summon, ride and tp copied from the smoke logs of 2026-12-11
-    # (1.20.1, 1.21.1 and 26.3); op, game mode and save from the en_us.json of those servers.
+    # (1.20.1, 1.21.1 and 26.3), save from the Fabric 1.20.1 CI log of the same day; op and game
+    # mode from the en_us.json of those servers.
     & {
         . (Join-Path $PSScriptRoot 'smoke-scenarios.ps1')
         $realAnswers = @(
@@ -343,7 +344,7 @@ try {
             @{ Kind = 'Op'; Player = 'OpClient'; Answer = 'Nothing changed. The player is already an operator' }
             @{ Kind = 'GameMode'; Player = 'TpBot'; Answer = "Set TpBot's game mode to Creative Mode" }
             @{ Kind = 'Teleport'; Player = 'TpBot'; Answer = 'Teleported TpBot to 999.500000, 100.000000, 10.500000' }
-            @{ Kind = 'Save'; Player = ''; Answer = 'Saved the game' }
+            @{ Kind = 'Save'; Player = ''; Answer = 'Saving the game (this may take a moment!)Saved the game' }
         )
         # Answers of a command the server could not run.
         $failedAnswers = @('No entity was found', 'Unknown or incomplete command, see below for error', 'That player does not exist')

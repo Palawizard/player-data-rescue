@@ -14,7 +14,8 @@
 
 # Regexes the RCON answers of the scenarios must match, {0} being the player. 1.20.1 and 1.21.1
 # answer 'Replaced a slot on', 26.3 'Replaced 1 slot(s) on'. ops.json outlives the world between
-# runs, so the player can already be an operator; 26.3 reworded that answer.
+# runs, so the player can already be an operator; 26.3 reworded that answer. RCON joins every
+# message of a command into one answer, so save-all answers 'Saving the game (...)Saved the game'.
 $rconAnswers = @{
     Item     = '^Replaced (a slot|1 slot\(s\)) on {0} with \[Brick\]'
     Effect   = '^Applied effect Speed to {0}'
@@ -23,7 +24,7 @@ $rconAnswers = @{
     Op       = '^(Made {0} a server operator|Nothing changed\. The player (already is|is already) an operator)'
     GameMode = "^Set {0}'s game mode to Creative Mode"
     Teleport = '^Teleported {0} to '
-    Save     = '^Saved the game'
+    Save     = '^Saving the game \(this may take a moment!\)Saved the game'
 }
 
 function Get-RconAnswer {
