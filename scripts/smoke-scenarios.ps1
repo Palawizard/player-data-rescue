@@ -332,7 +332,7 @@ function Wait-JoinBotAfterFailure {
     # Waits for a join client once a step failed, so it does not run into the next scenario. An
     # error of the client itself is only printed: the failure of the step is the one reported.
     param([hashtable]$Bot)
-    try { Wait-JoinBot -Bot $Bot | Out-Null } catch { Write-Host "  join client: $($_.Exception.Message)" }
+    try { Wait-JoinBot -Bot $Bot | Out-Null } catch { Write-Host "  join client $($Bot.Output): $($_.Exception.Message)" }
 }
 
 function Invoke-PrepareJoin {
@@ -399,9 +399,12 @@ function Invoke-TeleportCheck {
         $filled = (Invoke-RconCommand -Command "execute at $player run fill ~-8 ~-1 ~-8 ~7 ~-1 ~7 minecraft:glass").Trim()
         if (-not $filled) { $filled = '(no answer: the fill failed)' }
         $position = (Invoke-RconCommand -Command "data get entity $player Pos").Trim()
-    } finally {
-        $output = Wait-JoinBot -Bot $bot
+    } catch {
+        $failure = $_
+        Wait-JoinBotAfterFailure -Bot $bot
+        throw $failure
     }
+    $output = Wait-JoinBot -Bot $bot
     $line = "teleport check ${player}: tp -> $teleported; destination loaded at $($checks - $unloaded.Count) of $checks checks from +8 s to +24 s; fill under the player -> $filled; $position"
     if ($checks -lt 6) { throw "$line (too few checks)" }
     if ($unloaded.Count -gt 0) { throw "$line (not loaded at $($unloaded -join ', '))" }
@@ -430,9 +433,12 @@ function Invoke-RestoreJoin {
         Start-Sleep -Seconds 2
         $bricks = Get-BrickCount -Player $Player
         $slot = (Invoke-RconCommand -Command "data get entity $Player Inventory[{Slot:17b}]").Trim()
-    } finally {
-        $output = Wait-JoinBot -Bot $bot
+    } catch {
+        $failure = $_
+        Wait-JoinBotAfterFailure -Bot $bot
+        throw $failure
     }
+    $output = Wait-JoinBot -Bot $bot
     if ($output -notmatch 'left after staying') { throw "S16: $Player could not stay: $output" }
     Wait-ForLog -Offset $offset -Pattern "$Player left the game" | Out-Null
     Start-Sleep -Seconds 2
@@ -666,6 +672,8 @@ function Invoke-SmokeScenarios {
             }
         } catch {
             $failures += "$id failed: $($_.Exception.Message)"
+            # An operator the scenario did not get to wait for must not stay into the next one.
+            if ($operator -and -not $operator.Process.HasExited) { Wait-JoinBotAfterFailure -Bot $operator }
             if ($scenarioServer.HasExited) { break }
         }
     }

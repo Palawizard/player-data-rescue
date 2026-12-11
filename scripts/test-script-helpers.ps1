@@ -426,6 +426,8 @@ try {
             @{ Name = 'op login'; Run = { Start-Operator -StaySeconds 5 }; MissingLine = 'logged in'; Expect = 'OpBot never logged in.' }
             @{ Name = 'refused save'; Run = { Save-HostDataFixture }; Refused = '^save-all'; Expect = 'refused save-all flush' }
             @{ Name = 'no host data'; Run = { Save-HostDataFixture }; MissingLine = 'host player'; Expect = 'S8: the test mod did not write the host data.' }
+            @{ Name = 'refused game mode'; Run = { Invoke-TeleportCheck }; Refused = '^gamemode '; Expect = 'refused gamemode creative TpBot' }
+            @{ Name = 'restore login'; Run = { Invoke-RestoreJoin -Player 'S16Bot' }; MissingLine = 'logged in'; Expect = 'S16: S16Bot never logged in.' }
         )
         $wrong = @()
         foreach ($case in $cases) {
