@@ -37,7 +37,7 @@ jobs:
         run: ./scripts/check-commit-messages.ps1 -Range "$env:BASE_SHA..$env:HEAD_SHA" -Title $env:PR_TITLE
 
   powershell:
-    name: PowerShell 5.1 syntax (${{ matrix.os }})
+    name: PowerShell scripts (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     strategy:
@@ -59,6 +59,23 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: .\scripts\check-powershell-compat.ps1
+
+      # The join client test runs testmod/join-bot/JoinBot.java with Java 21.
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Test the script helpers with PowerShell 7
+        if: runner.os == 'Linux'
+        shell: pwsh
+        run: ./scripts/test-script-helpers.ps1
+
+      - name: Test the script helpers with Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\scripts\test-script-helpers.ps1
 
   core:
     name: Core tests

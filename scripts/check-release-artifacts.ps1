@@ -12,6 +12,7 @@ param(
 # placeholder was left unexpanded. It also refuses any dev-only test mod or join bot file.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+Assert-BandSelection -OnlyBands $OnlyBands
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $modProps = Get-ModProperties

@@ -9,9 +9,10 @@ Player Data Rescue handles player saves. A regression can destroy someone's data
 | Unit tests (JUnit 6) | Pure logic in the shared core | Every pull request |
 | Fixture tests | Behaviour against real files produced by the game | Every pull request |
 | Production-JAR smoke test | The packaged JAR on a real dedicated server for each band and loader | Every band on every pull request and every push to `dev` or `main` |
+| Script helper tests | `scripts/test-script-helpers.ps1`: the helpers of the build and smoke scripts, starting with those that behave differently on Windows PowerShell 5.1 and PowerShell 7 | Every pull request, with PowerShell 7 on Linux and Windows PowerShell 5.1 on Windows |
 | Dev-only test mod | Deliberately triggers the failures the mod handles, so the smoke test can reproduce them | Loaded only by the smoke harness, never published |
 
-The smoke test installs the loader's real dedicated server, drops the packaged JAR (and the dev-only test mod when a scenario needs it), boots the server, runs the scenario and checks the result in the files and logs. Dev runs (`runServer`, `runGameTestServer`) are not used as a release gate: they gave non-reproducible results across loader toolchains on Pala's Item Clear.
+The smoke test installs the loader's real dedicated server, drops the packaged JAR (and the dev-only test mod when a scenario needs it), boots the server, runs the scenario and checks the result in the files and logs. The server and its RCON listen on 127.0.0.1 only. A run fails on a loader or Mixin warning about the mod's resources anywhere in the log, and on a warning or error from the mod's own logger while the server boots or stops (the scenarios make the mod warn on purpose in between and check those lines). The run without the release JAR (S10) skips this check, since the world still lists the removed mod's data pack. It also fails when the server does not exit with code 0 after the RCON `stop`, or has to be killed. Every RCON command that prepares a scenario (item, effect, vehicle, game mode, operator, save, teleport) must get the server's success answer, so a command the server refused cannot let a scenario pass without its data. Dev runs (`runServer`, `runGameTestServer`) are not used as a release gate: they gave non-reproducible results across loader toolchains on Pala's Item Clear.
 
 ## Rules
 
