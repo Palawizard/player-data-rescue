@@ -17,6 +17,7 @@ function Get-ErrorMessage {
 # Fake RCON server run in a background runspace. It answers the login and the command with
 # 'pong' and counts connections and commands. 'drop-first' closes the first connection before
 # the login answer; 'drop-after-command' reads the command and closes without answering.
+# With a StopMarker in the counters, it creates that file when it gets a command.
 $fakeRconServer = {
     param($Listener, $Mode, $Stats)
     function Read-Exact($Stream, $Count) {
@@ -56,6 +57,7 @@ $fakeRconServer = {
             $commandId = Read-Packet $stream
             if ($null -eq $commandId) { continue }
             $Stats.Commands++
+            if ($Stats.StopMarker) { [IO.File]::WriteAllText($Stats.StopMarker, 'stop') }
             if ($Mode -eq 'drop-after-command') { continue }
             Write-Packet $stream $commandId 'pong'
         } finally { $client.Close() }
@@ -65,10 +67,10 @@ $fakeRconServer = {
 function Test-FakeRcon {
     # Runs Invoke-Rcon against the fake server and returns its answer or error and the counters.
     # -Action runs instead of Invoke-Rcon, with the port, and its result is returned as Result.
-    param([string]$Mode, [int]$Retries, [string]$Pattern, [scriptblock]$Action)
+    param([string]$Mode, [int]$Retries, [string]$Pattern, [scriptblock]$Action, [string]$StopMarker)
     $listener = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Loopback), 0
     $listener.Start()
-    $stats = [hashtable]::Synchronized(@{ Connections = 0; Commands = 0 })
+    $stats = [hashtable]::Synchronized(@{ Connections = 0; Commands = 0; StopMarker = $StopMarker })
     $shell = [powershell]::Create()
     [void]$shell.AddScript($fakeRconServer).AddArgument($listener).AddArgument($Mode).AddArgument($stats)
     $handle = $shell.BeginInvoke()
@@ -339,23 +341,27 @@ try {
     $result = Test-FakeRcon -Mode 'answer' -Pattern '^Made OpBot a server operator'
     Assert-That (($result.Error -like "RCON 'ping' answered 'pong', expected*") -and ($result.Commands -eq 1)) 'Invoke-Rcon fails on an unexpected answer'
 
-    # Stop-SmokeServer against a process that ends 8 s later, standing for a server that shuts down
-    # (long enough for a slow runner to start it and send the stop first).
+    # Stop-SmokeServer against a process standing for a server: it ends 2 s after the fake RCON got
+    # the stop, and after 60 s without one.
+    $stopMarker = Join-Path $dir 'stop.marker'
+    $serverScript = "`$end = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath '$stopMarker') -and ((Get-Date) -lt `$end)) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Seconds 2"
     $serverArgs = @{
         FilePath               = (Get-Process -Id $PID).Path
-        ArgumentList           = @('-NoProfile', '-Command', 'Start-Sleep -Seconds 8')
+        ArgumentList           = @('-NoProfile', '-Command', $serverScript)
         RedirectStandardOutput = (Join-Path $dir 'server.out')
         RedirectStandardError  = (Join-Path $dir 'server.err')
     }
     if ($OnWindows) { $serverArgs.WindowStyle = 'Hidden' }
     foreach ($mode in 'answer', 'drop-after-command') {
+        Remove-Item -LiteralPath $stopMarker -ErrorAction SilentlyContinue
         $server = Start-WatchedProcess $serverArgs
         try {
-            $result = Test-FakeRcon -Mode $mode -Action { param($port) Stop-SmokeServer -Process $server -Port $port -Password 'p' -Retries 3 -WaitSeconds 30 }
+            $result = Test-FakeRcon -Mode $mode -StopMarker $stopMarker -Action { param($port) Stop-SmokeServer -Process $server -Port $port -Password 'p' -Retries 3 -WaitSeconds 30 }
             $stop = $result.Result
             Assert-That ($stop.StopSent -and (-not $stop.ExitedBeforeStop) -and $server.HasExited -and ($result.Commands -eq 1)) "Stop-SmokeServer sends one stop and waits for the server when the answer is $mode (sent: $($stop.StopSent), error: $($stop.StopError))"
         } finally { if (-not $server.HasExited) { $server.Kill() } }
     }
+    Remove-Item -LiteralPath $stopMarker -ErrorAction SilentlyContinue
     $server = Start-WatchedProcess $serverArgs
     try {
         $stop = Stop-SmokeServer -Process $server -Port $closedPort -Password 'p' -Retries 0 -WaitSeconds 30
@@ -403,6 +409,7 @@ try {
     & {
         . (Join-Path $PSScriptRoot 'smoke-scenarios.ps1')
         $serverDir = $dir
+        $ProjectRoot = $dir
         $Loader = 'fabric'
         $band = @{ compileTarget = '1.20.1' }
         $calls = @{}
@@ -443,6 +450,16 @@ try {
             }
         }
         Assert-That ($wrong.Count -eq 0) "a failed step waits for its join client and reports its own error ($($wrong -join '; '))"
+        $calls.Refused = '^none such command$'
+        $calls.MissingLine = '^none such line$'
+        $calls.Waits = 0
+        $calls.BotFails = $false
+        $saved = Save-HostDataFixture
+        Assert-That (($saved -eq 'S8 fixture: level.dat with the host data of S8Bot saved') -and ($calls.Waits -eq 1)) "the S8 fixture waits once for its join client ($saved, $($calls.Waits) wait(s))"
+        $calls.Waits = 0
+        $calls.BotFails = $true
+        $message = try { Save-HostDataFixture | Out-Null; 'no error' } catch { $_.Exception.Message }
+        Assert-That (($message -eq 'join client timeout') -and ($calls.Waits -eq 1)) "the S8 fixture fails when its join client fails ($message)"
     }
 
     # A command that changes the game must check its answer wherever it is sent: a refused one
