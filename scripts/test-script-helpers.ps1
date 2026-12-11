@@ -170,6 +170,11 @@ try {
     Assert-That (($capture.Output -match 'out') -and ($capture.Output -match 'err')) 'Invoke-NativeCapture keeps stdout and stderr'
     $logged = Get-Content -LiteralPath $captureLog -Raw
     Assert-That (($logged -match 'out') -and ($logged -match 'err')) 'Invoke-NativeCapture writes stdout and stderr to its log'
+    # The command reads the log while it still runs: an installer that hangs must leave its lines.
+    $liveLog = Join-Path $dir 'live.log'
+    $readBack = "Write-Output first; Start-Sleep -Seconds 1; if ((Get-Content -LiteralPath '$liveLog' -Raw) -match 'first') { 'seen' } else { 'unseen' }"
+    $live = Invoke-NativeCapture -FilePath (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-Command', $readBack) -LogPath $liveLog
+    Assert-That ($live.Output -match 'seen' -and $live.Output -notmatch 'unseen') "Invoke-NativeCapture writes each line to its log as it comes ($($live.Output.Trim()))"
     # CI shells end with 'exit $LASTEXITCODE': the 3 above must not become the script's result.
     $global:LASTEXITCODE = 0
 
