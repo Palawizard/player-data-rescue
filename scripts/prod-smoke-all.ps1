@@ -43,11 +43,7 @@ foreach ($band in (Get-VersionMatrix).bands) {
         # Taken before the run: a file edited while the server runs must not count as tested.
         $inputHash = Get-FilesHash (Get-SmokeInputFiles $loader)
         if ($SkipBuild -and -not $Fresh) {
-            $bandDir = Get-BandDirectory $loader
-            $smokeKey = Get-SmokeKey -InputHash $inputHash -JarHash (Get-FilesHash @(
-                    (Join-Path $bandDir "build/libs/$($loader.artifact)-$modVersion.jar")
-                    (Join-Path $bandDir "build/testmod/pdrtest-$($band.compileTarget)-$loaderName.jar")
-                ))
+            $smokeKey = Get-SmokeKey -InputHash $inputHash -JarHash (Get-FilesHash (Get-BuiltSmokeJars -Band $band -LoaderName $loaderName -ModVersion $modVersion))
             if ($smokeKey -and $prior[$key] -eq $smokeKey) {
                 Add-Result -Band $band.id -Loader $loaderName -Status 'PASS' -Detail 'same JARs and scripts passed in a previous run' -SmokeKey $prior[$key]
                 continue

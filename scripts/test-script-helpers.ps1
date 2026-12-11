@@ -112,16 +112,15 @@ try {
     Set-Content -LiteralPath (Join-Path $libs 'mod.jar') -Value 'mod' -Encoding ascii
     Set-Content -LiteralPath (Join-Path $libs 'pdrtest.jar') -Value 'testmod' -Encoding ascii
     $built = @((Join-Path $libs 'mod.jar'), (Join-Path $libs 'pdrtest.jar'))
-    $loadedJars = @()
-    foreach ($jar in $built) {
-        Copy-Item -LiteralPath $jar -Destination $mods
-        $loadedJars += Join-Path $mods (Split-Path -Leaf $jar)
-    }
-    # prod-smoke.ps1 hashes the copies when it makes them; the S10 run then removes the release JAR.
-    $recorded = Get-FilesHash $loadedJars
-    Remove-Item -LiteralPath $loadedJars[0]
+    $recordFile = Join-Path $dir 'recorded-jars.txt'
+    Copy-SmokeJars -Jars $built -ModsDir $mods -HashFile $recordFile
+    # The S10 run removes the release JAR after the first boot.
+    Remove-Item -LiteralPath (Join-Path $mods 'mod.jar')
     $key = Get-SmokeKey -JarHash (Get-FilesHash $built) -InputHash 'inputs'
-    Assert-That (($key) -and ($key -eq (Get-SmokeKey -JarHash $recorded -InputHash 'inputs'))) 'the smoke key of the built JARs equals the key recorded for the copies, after S10 removed one'
+    Assert-That (($key) -and ($key -eq (Get-SmokeKey -JarHash (Read-SmokeJarHash $recordFile) -InputHash 'inputs'))) 'the smoke key of the built JARs equals the key recorded for the copies, after S10 removed one'
+    Assert-That ((Test-Path -LiteralPath (Join-Path $mods 'pdrtest.jar')) -and ((Get-ChildItem -LiteralPath $mods).Count -eq 1)) 'Copy-SmokeJars copies the JARs into the mods folder'
+    $bandJars = @(Get-BuiltSmokeJars -Band $band -LoaderName @(Get-LoaderNames $band)[0] -ModVersion '9.9.9')
+    Assert-That (($bandJars.Count -eq 2) -and ($bandJars[0] -like "*build?libs?$($loader.artifact)-9.9.9.jar") -and ($bandJars[1] -like '*build?testmod?pdrtest-*.jar')) 'Get-BuiltSmokeJars lists the release JAR, then the test mod JAR'
     Assert-That ($key -ne (Get-SmokeKey -JarHash (Get-FilesHash $built) -InputHash 'changed')) 'the smoke key changes when the input files change'
     Set-Content -LiteralPath (Join-Path $libs 'mod.jar') -Value 'mod rebuilt' -Encoding ascii
     Assert-That ($key -ne (Get-SmokeKey -JarHash (Get-FilesHash $built) -InputHash 'inputs')) 'the smoke key changes when a JAR changes'

@@ -175,6 +175,18 @@ function Get-SmokeKey {
     return "$JarHash-$InputHash"
 }
 
+function Get-BuiltSmokeJars {
+    # The release JAR and the test mod JAR of a band, in the order a smoke run copies and hashes
+    # them (Copy-SmokeJars), so that prod-smoke-all.ps1 finds the key of a passed run.
+    param([object]$Band, [string]$LoaderName, [string]$ModVersion)
+    $loaderConfig = $Band.loaders.$LoaderName
+    $bandDir = Get-BandDirectory $loaderConfig
+    return @(
+        (Join-Path $bandDir "build/libs/$($loaderConfig.artifact)-$ModVersion.jar")
+        (Join-Path $bandDir "build/testmod/pdrtest-$($Band.compileTarget)-$LoaderName.jar")
+    )
+}
+
 function Read-SmokeJarHash {
     # Reads the hash that prod-smoke.ps1 wrote for the JARs it copied into the server: empty when
     # one of them was missing. Get-Content -Raw gives $null for an empty file.

@@ -60,15 +60,13 @@ function Get-File {
 }
 
 function Get-ModJar {
-    $libs = Join-Path (Get-BandDirectory $loaderConfig) 'build/libs'
-    $name = "$($loaderConfig.artifact)-$($modProps['mod_version']).jar"
-    $jar = Join-Path $libs $name
-    if (-not (Test-Path -LiteralPath $jar)) { throw "No release JAR $name in $libs. Build the band first." }
+    $jar = (Get-BuiltSmokeJars -Band $band -LoaderName $Loader -ModVersion $modProps['mod_version'])[0]
+    if (-not (Test-Path -LiteralPath $jar)) { throw "No release JAR $(Split-Path -Leaf $jar) in $(Split-Path -Parent $jar). Build the band first." }
     return $jar
 }
 
 function Get-TestModJar {
-    $jar = Join-Path (Get-BandDirectory $loaderConfig) "build/testmod/pdrtest-$($band.compileTarget)-$Loader.jar"
+    $jar = (Get-BuiltSmokeJars -Band $band -LoaderName $Loader -ModVersion $modProps['mod_version'])[1]
     if (-not (Test-Path -LiteralPath $jar)) { throw "No test mod JAR $jar. Build the band first." }
     return $jar
 }
@@ -122,15 +120,7 @@ function Reset-ServerState {
     $mods = Join-Path $serverDir 'mods'
     if (Test-Path -LiteralPath $mods) { Remove-Item -LiteralPath $mods -Recurse -Force }
     New-Item -ItemType Directory -Path $mods -Force | Out-Null
-    Copy-Item -LiteralPath $ModJar -Destination $mods
-    $loaded = @(Join-Path $mods (Split-Path -Leaf $ModJar))
-    if ($TestModJar) {
-        Copy-Item -LiteralPath $TestModJar -Destination $mods
-        $loaded += Join-Path $mods (Split-Path -Leaf $TestModJar)
-    }
-    # prod-smoke-all.ps1 records a pass for these copies, not for build/libs, which a build can
-    # replace while the server runs. Hashed now: the S10 run removes the release JAR afterwards.
-    Set-Content -LiteralPath (Join-Path $serverDir 'smoke-jars.txt') -Value (Get-FilesHash $loaded) -Encoding ascii
+    Copy-SmokeJars -Jars @(@($ModJar, $TestModJar) | Where-Object { $_ }) -ModsDir $mods -HashFile (Join-Path $serverDir 'smoke-jars.txt')
     foreach ($stale in 'smokeworld', 'logs', 'crash-reports', 'pdrtest.properties') {
         $path = Join-Path $serverDir $stale
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }

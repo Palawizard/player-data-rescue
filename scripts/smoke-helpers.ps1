@@ -23,6 +23,19 @@ function Get-SmokeServerProperties {
     )
 }
 
+function Copy-SmokeJars {
+    # Copies the JARs into the server's mods folder and writes the hash of the copies, which
+    # prod-smoke-all.ps1 records a pass for: build/libs can be replaced while the server runs.
+    # Hashed now: the S10 run removes the release JAR afterwards.
+    param([string[]]$Jars, [string]$ModsDir, [string]$HashFile)
+    $loaded = @()
+    foreach ($jar in $Jars) {
+        Copy-Item -LiteralPath $jar -Destination $ModsDir
+        $loaded += Join-Path $ModsDir (Split-Path -Leaf $jar)
+    }
+    Set-Content -LiteralPath $HashFile -Value (Get-FilesHash $loaded) -Encoding ascii
+}
+
 function Get-ModWarnings {
     # Loader and Mixin warnings about the mod's resources anywhere in the log, and the mod's own
     # warnings and errors while the server boots (up to the "Done" line) or stops. In between,
