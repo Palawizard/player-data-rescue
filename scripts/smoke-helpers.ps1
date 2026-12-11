@@ -125,7 +125,10 @@ function Get-SmokeVerdict {
         $cause = if ($KillError) { " ($KillError)" } else { '' }
         $problems.Add("did not exit on its own, and is still running after the kill$cause.")
     }
-    elseif ($Killed) { $problems.Add('did not exit on its own and was killed.') }
+    elseif ($Killed) {
+        $lost = if ($StopSent -and $StopError) { " The answer to the stop command was lost: $StopError" } else { '' }
+        $problems.Add("did not exit on its own and was killed.$lost")
+    }
     elseif ($null -eq $ExitCode) { $problems.Add('left no exit code.') }
     elseif ($ExitCode -ne 0) { $problems.Add("exited with code $ExitCode.") }
     # Without the JAR, Forge warns that the world's data pack of the removed mod is missing: the

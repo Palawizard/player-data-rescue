@@ -272,6 +272,7 @@ try {
         Test-OneProblem @{ StopSent = $false; StopError = 'Connection refused' } '*could not be stopped over RCON: Connection refused' 'a server RCON could not stop fails'
         Test-OneProblem @{ StopSent = $false; ExitedBeforeStop = $true } 'exited before the stop command.' 'a server that exits before the stop command fails'
         Test-OneProblem @{ Killed = $true; ExitCode = 137 } '*was killed.' 'a server killed after the timeout fails'
+        Test-OneProblem @{ Killed = $true; ExitCode = 137; StopError = 'RCON connection closed.' } '*was killed. The answer to the stop command was lost: RCON connection closed.' 'a killed server keeps the error of its stop command'
         Test-OneProblem @{ Killed = $true; ExitCode = $null } '*still running after the kill.' 'a server the kill could not stop fails'
         Test-OneProblem @{ Killed = $true; ExitCode = $null; KillError = 'Access is denied' } '*still running after the kill (Access is denied).' 'a failed kill keeps its cause'
         Test-OneProblem @{ ExitCode = 1 } 'exited with code 1.' 'a server that exits with an error code fails'
