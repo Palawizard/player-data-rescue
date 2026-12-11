@@ -328,27 +328,31 @@ function Test-ScenarioIncidents {
     return , $problems
 }
 
+function Wait-JoinBotAfterFailure {
+    # Waits for a join client once a step failed, so it does not run into the next scenario. An
+    # error of the client itself is only printed: the failure of the step is the one reported.
+    param([hashtable]$Bot)
+    try { Wait-JoinBot -Bot $Bot | Out-Null } catch { Write-Host "  join client: $($_.Exception.Message)" }
+}
+
 function Invoke-PrepareJoin {
     param([hashtable]$Scenario, [string]$Modes, [bool]$RunSetup)
     $player = $Scenario.Player
     Set-PlayerModes -Player $player -Modes $Modes
     $offset = Get-LatestLogLength
     $bot = Start-JoinBot -Player $player -StaySeconds 8
-    if (-not (Wait-ForLog -Offset $offset -Pattern "$player\[[^\]]*\] logged in")) {
-        Wait-JoinBot -Bot $bot | Out-Null
-        throw "$($Scenario.Id): $player never logged in while preparing."
-    }
-    if ($RunSetup) {
-        # A refused command must not leave the client running into the next scenario.
-        try {
+    try {
+        if (-not (Wait-ForLog -Offset $offset -Pattern "$player\[[^\]]*\] logged in")) { throw "$($Scenario.Id): $player never logged in while preparing." }
+        if ($RunSetup) {
             foreach ($step in $Scenario.Setup) {
                 $answer = Invoke-RconCommand -Command $step.Command -Pattern $step.Answer
                 Write-Host "  $($Scenario.Id) rcon> $($step.Command) -> $($answer.Trim())"
             }
-        } catch {
-            Wait-JoinBot -Bot $bot | Out-Null
-            throw
         }
+    } catch {
+        $failure = $_
+        Wait-JoinBotAfterFailure -Bot $bot
+        throw $failure
     }
     $output = Wait-JoinBot -Bot $bot
     if ($output -notmatch 'left after staying') { throw "$($Scenario.Id): $player could not stay while preparing: $output" }
@@ -482,11 +486,13 @@ function Start-Operator {
     $offset = Get-LatestLogLength
     Set-PlayerModes -Player 'OpBot' -Modes ''
     $bot = Start-JoinBot -Player 'OpBot' -StaySeconds $StaySeconds
-    if (-not (Wait-ForLog -Offset $offset -Pattern "OpBot\[[^\]]*\] logged in")) { throw 'OpBot never logged in.' }
-    try { Invoke-RconCommand -Command 'op OpBot' -Pattern (Get-RconAnswer Op OpBot) | Out-Null }
-    catch {
-        Wait-JoinBot -Bot $bot | Out-Null
-        throw
+    try {
+        if (-not (Wait-ForLog -Offset $offset -Pattern "OpBot\[[^\]]*\] logged in")) { throw 'OpBot never logged in.' }
+        Invoke-RconCommand -Command 'op OpBot' -Pattern (Get-RconAnswer Op OpBot) | Out-Null
+    } catch {
+        $failure = $_
+        Wait-JoinBotAfterFailure -Bot $bot
+        throw $failure
     }
     Start-Sleep -Seconds 1
     return $bot
@@ -500,13 +506,16 @@ function Save-HostDataFixture {
     Set-PlayerModes -Player 'S8Bot' -Modes 'host-data'
     $offset = Get-LatestLogLength
     $bot = Start-JoinBot -Player 'S8Bot' -StaySeconds 10
-    if (-not (Wait-ForLog -Offset $offset -Pattern "S8Bot\[[^\]]*\] logged in")) { throw 'S8Bot never logged in.' }
     try {
+        if (-not (Wait-ForLog -Offset $offset -Pattern "S8Bot\[[^\]]*\] logged in")) { throw 'S8Bot never logged in.' }
         Invoke-RconCommand -Command 'save-all flush' -Pattern (Get-RconAnswer Save) | Out-Null
         if (-not (Wait-ForLog -Offset $offset -Pattern 'wrote the data of S8Bot as the host player')) { throw 'S8: the test mod did not write the host data.' }
-    } finally {
-        Wait-JoinBot -Bot $bot | Out-Null
+    } catch {
+        $failure = $_
+        Wait-JoinBotAfterFailure -Bot $bot
+        throw $failure
     }
+    Wait-JoinBot -Bot $bot | Out-Null
     $target = Join-Path $ProjectRoot "build/prod-smoke/fixtures/$BandId-$Loader/S8"
     New-Item -ItemType Directory -Path $target -Force | Out-Null
     foreach ($name in 'level.dat', 'level.dat_old') {

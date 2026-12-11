@@ -394,6 +394,51 @@ try {
         Assert-That ($unchecked.Count -eq 0) "every scenario setup command checks its answer ($($unchecked -join ', '))"
     }
 
+    # A failed step waits once for its join client, and reports its own error even when the client
+    # fails too. The client, the server log and RCON are fakes here.
+    & {
+        . (Join-Path $PSScriptRoot 'smoke-scenarios.ps1')
+        $serverDir = $dir
+        $Loader = 'fabric'
+        $band = @{ compileTarget = '1.20.1' }
+        $calls = @{}
+        function Get-LatestLogLength { return 0 }
+        function Start-JoinBot { param([string]$Player, [int]$StaySeconds) return @{ Player = $Player } }
+        function Wait-JoinBot {
+            param([hashtable]$Bot)
+            $calls.Waits++
+            if ($calls.BotFails) { throw 'join client timeout' }
+            return 'left after staying'
+        }
+        function Wait-ForLog { param([long]$Offset, [string]$Pattern) return ($Pattern -notmatch $calls.MissingLine) }
+        function Invoke-RconCommand {
+            param([string]$Command, [string]$Pattern)
+            if ($Command -match $calls.Refused) { throw "refused $Command" }
+            return 'ok'
+        }
+        $scenario = @($scenarioDefinitions | Where-Object { $_.Setup })[0]
+        $cases = @(
+            @{ Name = 'refused setup'; Run = { Invoke-PrepareJoin -Scenario $scenario -Modes '' -RunSetup $true }; Refused = '.'; Expect = 'refused *' }
+            @{ Name = 'setup login'; Run = { Invoke-PrepareJoin -Scenario $scenario -Modes '' -RunSetup $true }; MissingLine = 'logged in'; Expect = '*never logged in while preparing.' }
+            @{ Name = 'refused op'; Run = { Start-Operator -StaySeconds 5 }; Refused = '^op '; Expect = 'refused op OpBot' }
+            @{ Name = 'op login'; Run = { Start-Operator -StaySeconds 5 }; MissingLine = 'logged in'; Expect = 'OpBot never logged in.' }
+            @{ Name = 'refused save'; Run = { Save-HostDataFixture }; Refused = '^save-all'; Expect = 'refused save-all flush' }
+            @{ Name = 'no host data'; Run = { Save-HostDataFixture }; MissingLine = 'host player'; Expect = 'S8: the test mod did not write the host data.' }
+        )
+        $wrong = @()
+        foreach ($case in $cases) {
+            foreach ($botFails in $false, $true) {
+                $calls.Waits = 0
+                $calls.BotFails = $botFails
+                $calls.Refused = if ($case.Refused) { $case.Refused } else { '^none such command$' }
+                $calls.MissingLine = if ($case.MissingLine) { $case.MissingLine } else { '^none such line$' }
+                $message = try { & $case.Run | Out-Null; 'no error' } catch { $_.Exception.Message }
+                if (($message -notlike $case.Expect) -or ($calls.Waits -ne 1)) { $wrong += "$($case.Name) (client fails: $botFails): '$message', $($calls.Waits) wait(s)" }
+            }
+        }
+        Assert-That ($wrong.Count -eq 0) "a failed step waits for its join client and reports its own error ($($wrong -join '; '))"
+    }
+
     # A command that changes the game must check its answer wherever it is sent: a refused one
     # would let a scenario go on without its data.
     $gameCommand = '^["'']?(op |gamemode |save-all|item |effect )|run (tp|summon|ride) '
