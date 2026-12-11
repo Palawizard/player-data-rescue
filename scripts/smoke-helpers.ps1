@@ -23,6 +23,15 @@ function Get-SmokeServerProperties {
     )
 }
 
+function Start-WatchedProcess {
+    # Start-Process -PassThru with the process handle opened right away: Windows PowerShell 5.1
+    # only reads ExitCode for a process whose handle was opened while it ran.
+    param([hashtable]$StartArgs)
+    $process = Start-Process @StartArgs -PassThru
+    $null = $process.Handle
+    return $process
+}
+
 function Copy-SmokeJars {
     # Copies the JARs into the server's mods folder and writes the hash of the copies, which
     # prod-smoke-all.ps1 records a pass for: build/libs can be replaced while the server runs.

@@ -152,12 +152,9 @@ function Invoke-Server {
         WorkingDirectory       = $serverDir
         RedirectStandardOutput = $stdout
         RedirectStandardError  = $stderr
-        PassThru               = $true
     }
     if ($OnWindows) { $startArgs.WindowStyle = 'Hidden' }
-    $process = Start-Process @startArgs
-    # Windows PowerShell 5.1 only reads ExitCode for a process whose handle was opened while it ran.
-    $null = $process.Handle
+    $process = Start-WatchedProcess $startArgs
     $killed = $false
     $killError = $null
 

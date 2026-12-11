@@ -136,6 +136,17 @@ try {
     Assert-That (($null -eq $emptyRead) -and ('' -eq (Read-SmokeJarHash $jarsFile))) "Read-SmokeJarHash reads an empty file when a loaded JAR was missing ($emptyRead)"
     Assert-That ($null -ne (Get-ErrorMessage { Read-SmokeJarHash (Join-Path $dir 'none.txt') })) 'Read-SmokeJarHash fails when the file is missing'
 
+    $exitArgs = @{
+        FilePath               = (Get-Process -Id $PID).Path
+        ArgumentList           = @('-NoProfile', '-Command', 'exit 3')
+        RedirectStandardOutput = (Join-Path $dir 'exit.out')
+        RedirectStandardError  = (Join-Path $dir 'exit.err')
+    }
+    if ($OnWindows) { $exitArgs.WindowStyle = 'Hidden' }
+    $exiting = Start-WatchedProcess $exitArgs
+    $exiting.WaitForExit()
+    Assert-That ($exiting.ExitCode -eq 3) "Start-WatchedProcess reads the exit code of the process ($($exiting.ExitCode))"
+
     # Same layout as the results.json that prod-smoke-all.ps1 writes.
     $one = Join-Path $dir 'one.json'
     Set-Content -LiteralPath $one -Encoding utf8 -Value '[{"Band":"b1","Loader":"forge","Status":"PASS","Detail":"d","SmokeKey":"k1"}]'
