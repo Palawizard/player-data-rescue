@@ -361,6 +361,30 @@ try {
         $unchecked = @($scenarioDefinitions | Where-Object { @($_.Setup | Where-Object { -not $_.Answer }).Count -gt 0 } | ForEach-Object { $_.Id })
         Assert-That ($unchecked.Count -eq 0) "every scenario setup command checks its answer ($($unchecked -join ', '))"
     }
+
+    # A command that changes the game must check its answer wherever it is sent: a refused one
+    # would let a scenario go on without its data.
+    $gameCommand = '^["'']?(op |gamemode |save-all|item |effect )|run (tp|summon|ride) '
+    $gameCalls = @()
+    $unchecked = @()
+    foreach ($file in 'smoke-scenarios.ps1', 'real-client.ps1') {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $file), [ref]$null, [ref]$null)
+        $calls = $ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Invoke-RconCommand') }, $true)
+        foreach ($call in $calls) {
+            $elements = @($call.CommandElements)
+            $command = ''
+            $hasPattern = $false
+            for ($i = 1; $i -lt $elements.Count; $i++) {
+                if ($elements[$i] -isnot [System.Management.Automation.Language.CommandParameterAst]) { continue }
+                if ($elements[$i].ParameterName -eq 'Pattern') { $hasPattern = $true }
+                if (($elements[$i].ParameterName -eq 'Command') -and ($i + 1 -lt $elements.Count)) { $command = $elements[$i + 1].Extent.Text }
+            }
+            if ($command -notmatch $gameCommand) { continue }
+            $gameCalls += $command
+            if (-not $hasPattern) { $unchecked += "${file}:$($call.Extent.StartLineNumber)" }
+        }
+    }
+    Assert-That (($gameCalls.Count -ge 6) -and ($unchecked.Count -eq 0)) "every RCON command that changes the game checks its answer ($($gameCalls.Count) found; unchecked: $($unchecked -join ', '))"
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force
 }
