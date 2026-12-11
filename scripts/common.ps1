@@ -175,6 +175,13 @@ function Get-SmokeKey {
     return "$JarHash-$InputHash"
 }
 
+function Read-SmokeJarHash {
+    # Reads the hash that prod-smoke.ps1 wrote for the JARs it copied into the server: empty when
+    # one of them was missing. Get-Content -Raw gives $null for an empty file.
+    param([string]$Path)
+    return "$(Get-Content -LiteralPath $Path -Raw -ErrorAction Stop)".Trim()
+}
+
 function Get-FilesHash {
     # One key for a list of files, or $null when one of them is missing.
     param([string[]]$Paths)

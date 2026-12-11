@@ -126,6 +126,15 @@ try {
     Assert-That ($null -eq (Get-SmokeKey -JarHash (Get-FilesHash $built) -InputHash '')) 'no smoke key without the input hash'
     Assert-That ($null -eq (Get-SmokeKey -JarHash (Get-FilesHash @($built[0], (Join-Path $libs 'none.jar'))) -InputHash 'inputs')) 'no smoke key when a JAR is missing'
 
+    # Written as prod-smoke.ps1 writes smoke-jars.txt, then read as prod-smoke-all.ps1 reads it.
+    $jarsFile = Join-Path $dir 'smoke-jars.txt'
+    Set-Content -LiteralPath $jarsFile -Value (Get-FilesHash $built) -Encoding ascii
+    Assert-That ((Read-SmokeJarHash $jarsFile) -eq (Get-FilesHash $built)) 'Read-SmokeJarHash reads the hash of the loaded JARs'
+    Set-Content -LiteralPath $jarsFile -Value (Get-FilesHash @($built[0], (Join-Path $libs 'none.jar'))) -Encoding ascii
+    $emptyRead = Get-ErrorMessage { Read-SmokeJarHash $jarsFile }
+    Assert-That (($null -eq $emptyRead) -and ('' -eq (Read-SmokeJarHash $jarsFile))) "Read-SmokeJarHash reads an empty file when a loaded JAR was missing ($emptyRead)"
+    Assert-That ($null -ne (Get-ErrorMessage { Read-SmokeJarHash (Join-Path $dir 'none.txt') })) 'Read-SmokeJarHash fails when the file is missing'
+
     # Same layout as the results.json that prod-smoke-all.ps1 writes.
     $one = Join-Path $dir 'one.json'
     Set-Content -LiteralPath $one -Encoding utf8 -Value '[{"Band":"b1","Loader":"forge","Status":"PASS","Detail":"d","SmokeKey":"k1"}]'
