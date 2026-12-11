@@ -328,6 +328,38 @@ try {
     Assert-That (($result.Answer -eq 'pong') -and ($null -eq $result.Error)) 'Invoke-Rcon returns an answer that matches the expected one'
     $result = Test-FakeRcon -Mode 'answer' -Pattern '^Made OpBot a server operator'
     Assert-That (($result.Error -like "RCON 'ping' answered 'pong', expected*") -and ($result.Commands -eq 1)) 'Invoke-Rcon fails on an unexpected answer'
+    # Real answers: item, effect, summon, ride and tp copied from the smoke logs of 2026-12-11
+    # (1.20.1, 1.21.1 and 26.3); op, game mode and save from the en_us.json of those servers.
+    & {
+        . (Join-Path $PSScriptRoot 'smoke-scenarios.ps1')
+        $realAnswers = @(
+            @{ Kind = 'Item'; Player = 'S1Bot'; Answer = 'Replaced a slot on S1Bot with [Brick]' }
+            @{ Kind = 'Item'; Player = 'S16Bot'; Answer = 'Replaced 1 slot(s) on S16Bot with [Brick]' }
+            @{ Kind = 'Effect'; Player = 'S3Bot'; Answer = 'Applied effect Speed to S3Bot' }
+            @{ Kind = 'Summon'; Player = 'S4Bot'; Answer = 'Summoned new Minecart' }
+            @{ Kind = 'Ride'; Player = 'S4Bot'; Answer = 'S4Bot started riding Minecart' }
+            @{ Kind = 'Op'; Player = 'OpBot'; Answer = 'Made OpBot a server operator' }
+            @{ Kind = 'Op'; Player = 'OpBot'; Answer = 'Nothing changed. The player already is an operator' }
+            @{ Kind = 'Op'; Player = 'OpClient'; Answer = 'Nothing changed. The player is already an operator' }
+            @{ Kind = 'GameMode'; Player = 'TpBot'; Answer = "Set TpBot's game mode to Creative Mode" }
+            @{ Kind = 'Teleport'; Player = 'TpBot'; Answer = 'Teleported TpBot to 999.500000, 100.000000, 10.500000' }
+            @{ Kind = 'Save'; Player = ''; Answer = 'Saved the game' }
+        )
+        # Answers of a command the server could not run.
+        $failedAnswers = @('No entity was found', 'Unknown or incomplete command, see below for error', 'That player does not exist')
+        $wrong = @()
+        foreach ($real in $realAnswers) {
+            $pattern = Get-RconAnswer -Kind $real.Kind -Player $real.Player
+            if ($real.Answer -notmatch $pattern) { $wrong += "$($real.Kind) refuses '$($real.Answer)'" }
+            foreach ($failed in $failedAnswers) { if ($failed -match $pattern) { $wrong += "$($real.Kind) accepts '$failed'" } }
+        }
+        Assert-That ($wrong.Count -eq 0) "the RCON answer patterns match the real answers only ($($wrong -join '; '))"
+        $kinds = @($realAnswers | ForEach-Object { $_.Kind } | Sort-Object -Unique)
+        $untested = @($rconAnswers.Keys | Where-Object { $_ -notin $kinds })
+        Assert-That ($untested.Count -eq 0) "every RCON answer pattern has a real answer ($($untested -join ', '))"
+        $unchecked = @($scenarioDefinitions | Where-Object { @($_.Setup | Where-Object { -not $_.Answer }).Count -gt 0 } | ForEach-Object { $_.Id })
+        Assert-That ($unchecked.Count -eq 0) "every scenario setup command checks its answer ($($unchecked -join ', '))"
+    }
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force
 }

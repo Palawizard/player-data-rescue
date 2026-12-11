@@ -211,7 +211,7 @@ function Test-RealClientFalls {
     # and shaking on screen while the server saw nothing wrong.
     param([string]$Player)
     $lifted = (Get-PlayerHeight -Player $Player) + 3
-    Invoke-RconCommand -Command "execute as $Player at @s run tp @s ~ ~3 ~" -Pattern "^Teleported $Player to " | Out-Null
+    Invoke-RconCommand -Command "execute as $Player at @s run tp @s ~ ~3 ~" -Pattern (Get-RconAnswer Teleport $Player) | Out-Null
     $deadline = (Get-Date).AddSeconds(5)
     $height = $lifted
     while ((Get-Date) -lt $deadline) {
@@ -225,7 +225,7 @@ function Test-RealClientFalls {
 # The real client scenarios of a dedicated server, run by prod-smoke.ps1 -RealClient after the
 # join client scenarios. Uses from smoke-scenarios.ps1: Invoke-PrepareJoin, Set-PlayerModes,
 # Invoke-RconCommand, Get-LatestLogLength, Wait-ForLog, Get-LogSince, Test-ScenarioIncidents,
-# Get-PlayerIncidents, Get-OpAnswer and $playerMessage.
+# Get-PlayerIncidents, Get-RconAnswer and $playerMessage.
 $realClientScenarios = @(
     # S2 with a real client: the rescued player's message. On NeoForge the game skips the
     # attachment itself (T4), so there is no rescue to see.
@@ -341,7 +341,7 @@ function Invoke-RealClientScenarios {
         -Name 'OpClient' -GameDir (Join-Path $Context.RunRoot 'OpClient') -Port $ServerPort
     try {
         if (-not (Wait-ForLog -Offset $opOffset -Pattern 'OpClient\[[^\]]*\] logged in' -Seconds 300)) { throw 'OpClient (real client) never logged in.' }
-        Invoke-RconCommand -Command 'op OpClient' -Pattern (Get-OpAnswer -Player 'OpClient') | Out-Null
+        Invoke-RconCommand -Command 'op OpClient' -Pattern (Get-RconAnswer Op OpClient) | Out-Null
         $rescued = @()
         foreach ($scenario in $realClientScenarios) {
             if ($scenario.SkipOn -contains $Loader) { $summary += "$($scenario.Id) real client: skipped on $Loader (T4)"; continue }
