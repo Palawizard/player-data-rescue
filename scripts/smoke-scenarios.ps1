@@ -339,9 +339,15 @@ function Invoke-PrepareJoin {
         throw "$($Scenario.Id): $player never logged in while preparing."
     }
     if ($RunSetup) {
-        foreach ($step in $Scenario.Setup) {
-            $answer = Invoke-RconCommand -Command $step.Command -Pattern $step.Answer
-            Write-Host "  $($Scenario.Id) rcon> $($step.Command) -> $($answer.Trim())"
+        # A refused command must not leave the client running into the next scenario.
+        try {
+            foreach ($step in $Scenario.Setup) {
+                $answer = Invoke-RconCommand -Command $step.Command -Pattern $step.Answer
+                Write-Host "  $($Scenario.Id) rcon> $($step.Command) -> $($answer.Trim())"
+            }
+        } catch {
+            Wait-JoinBot -Bot $bot | Out-Null
+            throw
         }
     }
     $output = Wait-JoinBot -Bot $bot
@@ -477,7 +483,11 @@ function Start-Operator {
     Set-PlayerModes -Player 'OpBot' -Modes ''
     $bot = Start-JoinBot -Player 'OpBot' -StaySeconds $StaySeconds
     if (-not (Wait-ForLog -Offset $offset -Pattern "OpBot\[[^\]]*\] logged in")) { throw 'OpBot never logged in.' }
-    Invoke-RconCommand -Command 'op OpBot' -Pattern (Get-RconAnswer Op OpBot) | Out-Null
+    try { Invoke-RconCommand -Command 'op OpBot' -Pattern (Get-RconAnswer Op OpBot) | Out-Null }
+    catch {
+        Wait-JoinBot -Bot $bot | Out-Null
+        throw
+    }
     Start-Sleep -Seconds 1
     return $bot
 }
@@ -491,9 +501,12 @@ function Save-HostDataFixture {
     $offset = Get-LatestLogLength
     $bot = Start-JoinBot -Player 'S8Bot' -StaySeconds 10
     if (-not (Wait-ForLog -Offset $offset -Pattern "S8Bot\[[^\]]*\] logged in")) { throw 'S8Bot never logged in.' }
-    Invoke-RconCommand -Command 'save-all flush' -Pattern (Get-RconAnswer Save) | Out-Null
-    if (-not (Wait-ForLog -Offset $offset -Pattern 'wrote the data of S8Bot as the host player')) { throw 'S8: the test mod did not write the host data.' }
-    Wait-JoinBot -Bot $bot | Out-Null
+    try {
+        Invoke-RconCommand -Command 'save-all flush' -Pattern (Get-RconAnswer Save) | Out-Null
+        if (-not (Wait-ForLog -Offset $offset -Pattern 'wrote the data of S8Bot as the host player')) { throw 'S8: the test mod did not write the host data.' }
+    } finally {
+        Wait-JoinBot -Bot $bot | Out-Null
+    }
     $target = Join-Path $ProjectRoot "build/prod-smoke/fixtures/$BandId-$Loader/S8"
     New-Item -ItemType Directory -Path $target -Force | Out-Null
     foreach ($name in 'level.dat', 'level.dat_old') {
