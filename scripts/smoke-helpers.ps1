@@ -133,6 +133,8 @@ function Invoke-Rcon {
     # only, since sending it again could run it twice.
     # -Pattern is a regex the answer must match: the server answers a command it could not run
     # with an error message, not with an RCON error.
+    # A failure after the command left sets Data['CommandSent'] on the exception: a server can
+    # close the connection while it runs 'stop', before it answers.
     param([int]$Port, [string]$Password, [string]$Command, [int]$Retries = 0, [string]$Pattern)
     $attempt = 0
     while ($true) {
@@ -153,12 +155,16 @@ function Invoke-Rcon {
             Start-Sleep -Seconds 1
         }
     }
+    $sent = $false
     try {
         if ($loginId -ne 1) { throw 'wrong password.' }
         Send-RconPacket -Stream $stream -RequestId 2 -Type 2 -Body $Command
+        $sent = $true
         $answer = (Read-RconPacket -Stream $stream).Body
     } catch {
-        throw "RCON '$Command' on port ${Port} failed: $($_.Exception.Message)"
+        $failure = New-Object System.Exception -ArgumentList "RCON '$Command' on port ${Port} failed: $($_.Exception.Message)"
+        $failure.Data['CommandSent'] = $sent
+        throw $failure
     } finally {
         $client.Dispose()
     }

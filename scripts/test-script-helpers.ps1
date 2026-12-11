@@ -74,8 +74,10 @@ function Test-FakeRcon {
     try {
         $port = $listener.LocalEndpoint.Port
         $script:answer = $null
-        $errorMessage = Get-ErrorMessage { $script:answer = Invoke-Rcon -Port $port -Password 'p' -Command 'ping' -Retries $Retries -Pattern $Pattern }
-        return @{ Answer = $script:answer; Error = $errorMessage; Connections = $stats.Connections; Commands = $stats.Commands }
+        $script:sent = $null
+        try { $script:answer = Invoke-Rcon -Port $port -Password 'p' -Command 'ping' -Retries $Retries -Pattern $Pattern; $errorMessage = $null }
+        catch { $errorMessage = $_.Exception.Message; $script:sent = $_.Exception.Data['CommandSent'] }
+        return @{ Answer = $script:answer; Error = $errorMessage; Sent = $script:sent; Connections = $stats.Connections; Commands = $stats.Commands }
     } finally {
         $listener.Stop()
         [void]$shell.EndInvoke($handle)
@@ -304,10 +306,13 @@ try {
     $closedPort = $probe.LocalEndpoint.Port
     $probe.Stop()
     Assert-That ((Get-ErrorMessage { Invoke-Rcon -Port $closedPort -Password 'p' -Command 'ping' -Retries 1 }) -like '*no login after 2 attempt(s)*') 'Invoke-Rcon gives up on a closed port after its retries'
+    $closedSent = try { Invoke-Rcon -Port $closedPort -Password 'p' -Command 'ping'; 'no error' } catch { $_.Exception.Data['CommandSent'] }
+    Assert-That ($closedSent -ne $true) 'Invoke-Rcon does not say a command left when it never logged in'
     $result = Test-FakeRcon -Mode 'drop-first' -Retries 3
     Assert-That (($result.Answer -eq 'pong') -and ($result.Connections -eq 2) -and ($result.Commands -eq 1)) 'Invoke-Rcon retries a login the server dropped'
     $result = Test-FakeRcon -Mode 'drop-after-command' -Retries 3
     Assert-That (($result.Error -like "RCON 'ping'*failed*") -and ($result.Connections -eq 1) -and ($result.Commands -eq 1)) 'Invoke-Rcon never sends a command twice'
+    Assert-That ($result.Sent -eq $true) 'Invoke-Rcon says the command left when its answer is lost'
     $result = Test-FakeRcon -Mode 'answer' -Pattern '^pong$'
     Assert-That (($result.Answer -eq 'pong') -and ($null -eq $result.Error)) 'Invoke-Rcon returns an answer that matches the expected one'
     $result = Test-FakeRcon -Mode 'answer' -Pattern '^Made OpBot a server operator'
