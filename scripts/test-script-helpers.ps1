@@ -337,10 +337,11 @@ try {
     $result = Test-FakeRcon -Mode 'answer' -Pattern '^Made OpBot a server operator'
     Assert-That (($result.Error -like "RCON 'ping' answered 'pong', expected*") -and ($result.Commands -eq 1)) 'Invoke-Rcon fails on an unexpected answer'
 
-    # Stop-SmokeServer against a process that ends 4 s later, standing for a server that shuts down.
+    # Stop-SmokeServer against a process that ends 8 s later, standing for a server that shuts down
+    # (long enough for a slow runner to start it and send the stop first).
     $serverArgs = @{
         FilePath               = (Get-Process -Id $PID).Path
-        ArgumentList           = @('-NoProfile', '-Command', 'Start-Sleep -Seconds 4')
+        ArgumentList           = @('-NoProfile', '-Command', 'Start-Sleep -Seconds 8')
         RedirectStandardOutput = (Join-Path $dir 'server.out')
         RedirectStandardError  = (Join-Path $dir 'server.err')
     }
