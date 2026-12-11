@@ -182,21 +182,14 @@ function Invoke-Server {
                 }
             }
             if ($started) {
-                if ($process.HasExited) { $exitedBeforeStop = $true }
-                else {
-                    try {
-                        Invoke-Rcon -Port $RconPort -Password $rconPassword -Command 'stop' -Retries 30 | Out-Null
-                        $stopSent = $true
-                    } catch {
-                        $stopError = $_.Exception.Message
-                        $stopSent = [bool]$_.Exception.Data['CommandSent']
-                    }
-                }
+                $stop = Stop-SmokeServer -Process $process -Port $RconPort -Password $rconPassword
+                $exitedBeforeStop = $stop.ExitedBeforeStop
+                $stopSent = $stop.StopSent
+                $stopError = $stop.StopError
                 break
             }
             Start-Sleep -Seconds 1
         }
-        if ($stopSent -and -not $process.HasExited) { $process.WaitForExit(60000) | Out-Null }
     } finally {
         if (-not $process.HasExited) {
             Write-Host '  server still running, killing it'

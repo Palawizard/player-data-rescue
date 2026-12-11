@@ -64,7 +64,8 @@ $fakeRconServer = {
 
 function Test-FakeRcon {
     # Runs Invoke-Rcon against the fake server and returns its answer or error and the counters.
-    param([string]$Mode, [int]$Retries, [string]$Pattern)
+    # -Action runs instead of Invoke-Rcon, with the port, and its result is returned as Result.
+    param([string]$Mode, [int]$Retries, [string]$Pattern, [scriptblock]$Action)
     $listener = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Loopback), 0
     $listener.Start()
     $stats = [hashtable]::Synchronized(@{ Connections = 0; Commands = 0 })
@@ -73,6 +74,7 @@ function Test-FakeRcon {
     $handle = $shell.BeginInvoke()
     try {
         $port = $listener.LocalEndpoint.Port
+        if ($Action) { return @{ Result = (& $Action $port); Connections = $stats.Connections; Commands = $stats.Commands } }
         $script:answer = $null
         $script:sent = $null
         try { $script:answer = Invoke-Rcon -Port $port -Password 'p' -Command 'ping' -Retries $Retries -Pattern $Pattern; $errorMessage = $null }
@@ -328,6 +330,31 @@ try {
     Assert-That (($result.Answer -eq 'pong') -and ($null -eq $result.Error)) 'Invoke-Rcon returns an answer that matches the expected one'
     $result = Test-FakeRcon -Mode 'answer' -Pattern '^Made OpBot a server operator'
     Assert-That (($result.Error -like "RCON 'ping' answered 'pong', expected*") -and ($result.Commands -eq 1)) 'Invoke-Rcon fails on an unexpected answer'
+
+    # Stop-SmokeServer against a process that ends 4 s later, standing for a server that shuts down.
+    $serverArgs = @{
+        FilePath               = (Get-Process -Id $PID).Path
+        ArgumentList           = @('-NoProfile', '-Command', 'Start-Sleep -Seconds 4')
+        RedirectStandardOutput = (Join-Path $dir 'server.out')
+        RedirectStandardError  = (Join-Path $dir 'server.err')
+    }
+    if ($OnWindows) { $serverArgs.WindowStyle = 'Hidden' }
+    foreach ($mode in 'answer', 'drop-after-command') {
+        $server = Start-WatchedProcess $serverArgs
+        try {
+            $result = Test-FakeRcon -Mode $mode -Action { param($port) Stop-SmokeServer -Process $server -Port $port -Password 'p' -Retries 3 -WaitSeconds 30 }
+            $stop = $result.Result
+            Assert-That ($stop.StopSent -and (-not $stop.ExitedBeforeStop) -and $server.HasExited -and ($result.Commands -eq 1)) "Stop-SmokeServer sends one stop and waits for the server when the answer is $mode (sent: $($stop.StopSent), error: $($stop.StopError))"
+        } finally { if (-not $server.HasExited) { $server.Kill() } }
+    }
+    $server = Start-WatchedProcess $serverArgs
+    try {
+        $stop = Stop-SmokeServer -Process $server -Port $closedPort -Password 'p' -Retries 0 -WaitSeconds 30
+        Assert-That ((-not $stop.StopSent) -and ($stop.StopError -like '*no login*') -and (-not $server.HasExited)) "Stop-SmokeServer does not wait for a server it could not reach ($($stop.StopError))"
+    } finally { if (-not $server.HasExited) { $server.Kill() } }
+    $server.WaitForExit()
+    $stop = Stop-SmokeServer -Process $server -Port $closedPort -Password 'p' -Retries 0
+    Assert-That ($stop.ExitedBeforeStop -and (-not $stop.StopSent) -and ($null -eq $stop.StopError)) 'Stop-SmokeServer sees a server that exited before the stop'
     # Real answers: item, effect, summon, ride and tp copied from the smoke logs of 2026-12-11
     # (1.20.1, 1.21.1 and 26.3), save from the Fabric 1.20.1 CI log of the same day; op and game
     # mode from the en_us.json of those servers.

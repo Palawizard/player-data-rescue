@@ -32,6 +32,26 @@ function Start-WatchedProcess {
     return $process
 }
 
+function Stop-SmokeServer {
+    # Asks a started server to stop over RCON and waits for it. A stop whose answer was lost still
+    # left (the server can close RCON while it shuts down), so the server is waited for, not killed.
+    param([System.Diagnostics.Process]$Process, [int]$Port, [string]$Password, [int]$Retries = 30, [int]$WaitSeconds = 60)
+    $result = @{ ExitedBeforeStop = $false; StopSent = $false; StopError = $null }
+    if ($Process.HasExited) {
+        $result.ExitedBeforeStop = $true
+        return $result
+    }
+    try {
+        Invoke-Rcon -Port $Port -Password $Password -Command 'stop' -Retries $Retries | Out-Null
+        $result.StopSent = $true
+    } catch {
+        $result.StopError = $_.Exception.Message
+        $result.StopSent = [bool]$_.Exception.Data['CommandSent']
+    }
+    if ($result.StopSent -and -not $Process.HasExited) { $Process.WaitForExit($WaitSeconds * 1000) | Out-Null }
+    return $result
+}
+
 function Copy-SmokeJars {
     # Copies the JARs into the server's mods folder and writes the hash of the copies, which
     # prod-smoke-all.ps1 records a pass for: build/libs can be replaced while the server runs.
