@@ -251,6 +251,7 @@ try {
         Assert-That ($problems.Count -eq 0) "$($boot.Name): the run without the release JAR accepts the warning about its missing data pack"
         if ($problems.Count -ne 0) { Write-Host "     problems: $($problems -join ' | ')" }
         Test-OneProblem @{ StopSent = $false; StopError = 'Connection refused' } '*could not be stopped over RCON: Connection refused' 'a server RCON could not stop fails'
+        Test-OneProblem @{ StopSent = $false; ExitedBeforeStop = $true } 'exited before the stop command.' 'a server that exits before the stop command fails'
         Test-OneProblem @{ Killed = $true; ExitCode = 137 } '*was killed.' 'a server killed after the timeout fails'
         Test-OneProblem @{ Killed = $true; ExitCode = $null } '*still running after the kill.' 'a server the kill could not stop fails'
         Test-OneProblem @{ ExitCode = 1 } 'exited with code 1.' 'a server that exits with an error code fails'

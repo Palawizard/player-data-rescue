@@ -55,6 +55,7 @@ function Get-SmokeVerdict {
         [bool]$WithoutMod,
         [bool]$Started,
         [bool]$StopSent,
+        [bool]$ExitedBeforeStop,
         [string]$StopError,
         [bool]$Killed,
         $ExitCode,
@@ -74,7 +75,8 @@ function Get-SmokeVerdict {
     } elseif (-not $loadedLine) {
         $problems.Add("started, but the log has no '$ExpectedLine' line.")
     }
-    if (-not $StopSent) { $problems.Add("could not be stopped over RCON: $StopError") }
+    if ($ExitedBeforeStop) { $problems.Add('exited before the stop command.') }
+    elseif (-not $StopSent) { $problems.Add("could not be stopped over RCON: $StopError") }
     elseif ($Log -notmatch 'Stopping (the )?server') { $problems.Add('did not log a clean shutdown.') }
     if ($Killed -and $null -eq $ExitCode) { $problems.Add('did not exit on its own, and is still running after the kill.') }
     elseif ($Killed) { $problems.Add('did not exit on its own and was killed.') }

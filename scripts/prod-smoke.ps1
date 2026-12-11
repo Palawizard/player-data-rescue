@@ -174,6 +174,7 @@ function Invoke-Server {
     $started = $false
     $stopSent = $false
     $stopError = $null
+    $exitedBeforeStop = $false
     $scenariosDone = [bool]$SkipScenarios -and -not $WithoutMod
     $scenarioError = $null
     try {
@@ -193,7 +194,7 @@ function Invoke-Server {
                 }
             }
             if ($started) {
-                if ($process.HasExited) { $stopError = 'it exited before the stop command.' }
+                if ($process.HasExited) { $exitedBeforeStop = $true }
                 else {
                     try {
                         Invoke-Rcon -Port $RconPort -Password $rconPassword -Command 'stop' -Retries 30 | Out-Null
@@ -220,7 +221,7 @@ function Invoke-Server {
     $log = if (Test-Path -LiteralPath $latest) { Get-Content -LiteralPath $latest -Raw } else { Get-ServerLog }
     $tail = (Get-Content -LiteralPath $stderr -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
     $verdict = Get-SmokeVerdict -Log $log -ModId $modId -ExpectedLine $expectedLine -WithoutMod ([bool]$WithoutMod) `
-        -Started $started -StopSent $stopSent -StopError $stopError -Killed $killed `
+        -Started $started -StopSent $stopSent -ExitedBeforeStop $exitedBeforeStop -StopError $stopError -Killed $killed `
         -ExitCode $(if ($process.HasExited) { $process.ExitCode } else { $null }) -ScenarioError $scenarioError -OutputTail $tail
     $run = if ($WithoutMod) { 'run without the release JAR (S10)' } else { 'run with the release JAR' }
     if ($verdict.Problems.Count -gt 0) {
