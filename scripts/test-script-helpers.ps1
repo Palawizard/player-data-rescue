@@ -460,6 +460,21 @@ try {
         $calls.BotFails = $true
         $message = try { Save-HostDataFixture | Out-Null; 'no error' } catch { $_.Exception.Message }
         Assert-That (($message -eq 'join client timeout') -and ($calls.Waits -eq 1)) "the S8 fixture fails when its join client fails ($message)"
+        $waits = @()
+        foreach ($operator in @{ Process = [pscustomobject]@{ HasExited = $false } }, @{ Process = [pscustomobject]@{ HasExited = $true } }, $null) {
+            $calls.Waits = 0
+            Wait-OperatorAfterFailure -Operator $operator
+            $waits += $calls.Waits
+        }
+        Assert-That (($waits -join ',') -eq '1,0,0') "a failed scenario waits for its operator only while it runs ($($waits -join ','))"
+        # The scenario loop starts each scenario without an operator and waits for it when the scenario fails.
+        $scenarioAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'smoke-scenarios.ps1'), [ref]$null, [ref]$null)
+        $runner = $scenarioAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Invoke-SmokeScenarios') }, $true)
+        $loop = $runner.Find({ param($node) ($node -is [System.Management.Automation.Language.ForEachStatementAst]) -and ($node.Condition.Extent.Text -eq '$scenarioDefinitions') }, $true)
+        $bodyText = @($loop.Body.Statements | ForEach-Object { $_.Extent.Text })
+        $resetFirst = ($bodyText -contains '$operator = $null') -and ([array]::IndexOf($bodyText, '$operator = $null') -lt @(0..($bodyText.Count - 1) | Where-Object { $bodyText[$_] -like 'try*' })[0])
+        $waitInCatch = @($loop.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CatchClauseAst]) -and ($node.Body.Extent.Text -match 'Wait-OperatorAfterFailure -Operator \$operator') }, $true)).Count -eq 1
+        Assert-That ($resetFirst -and $waitInCatch) "the scenario loop clears the operator first and waits for it on a failure (cleared first: $resetFirst, waited in catch: $waitInCatch)"
     }
 
     # A command that changes the game must check its answer wherever it is sent: a refused one

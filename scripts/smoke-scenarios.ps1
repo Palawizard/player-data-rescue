@@ -335,6 +335,12 @@ function Wait-JoinBotAfterFailure {
     try { Wait-JoinBot -Bot $Bot | Out-Null } catch { Write-Host "  join client $($Bot.Output): $($_.Exception.Message)" }
 }
 
+function Wait-OperatorAfterFailure {
+    # An operator the failed scenario did not get to wait for must not stay into the next one.
+    param([hashtable]$Operator)
+    if ($Operator -and -not $Operator.Process.HasExited) { Wait-JoinBotAfterFailure -Bot $Operator }
+}
+
 function Invoke-PrepareJoin {
     param([hashtable]$Scenario, [string]$Modes, [bool]$RunSetup)
     $player = $Scenario.Player
@@ -587,6 +593,7 @@ function Invoke-SmokeScenarios {
     }
     foreach ($scenario in $scenarioDefinitions) {
         $id = $scenario.Id
+        $operator = $null
         try {
             $prepareOffset = Get-LatestLogLength
             for ($i = 0; $i -lt $scenario.Prepare.Count; $i++) {
@@ -601,7 +608,6 @@ function Invoke-SmokeScenarios {
             $summary += $reset.Lines
             $expected = Get-ExpectedOutcome -ScenarioId $id
             $incidentsBefore = Get-PlayerIncidents -Player $scenario.Player
-            $operator = $null
             if ($scenario.Operator -and $null -ne (Get-ScenarioValue -Table $expectedIncidents -ScenarioId $id).Value) {
                 # About 7 to 10 s per join; Test-RecurringNotice checks the operator was there for all of them.
                 $operator = Start-Operator -StaySeconds (15 + 10 * $scenario.Join.Count)
@@ -672,8 +678,7 @@ function Invoke-SmokeScenarios {
             }
         } catch {
             $failures += "$id failed: $($_.Exception.Message)"
-            # An operator the scenario did not get to wait for must not stay into the next one.
-            if ($operator -and -not $operator.Process.HasExited) { Wait-JoinBotAfterFailure -Bot $operator }
+            Wait-OperatorAfterFailure -Operator $operator
             if ($scenarioServer.HasExited) { break }
         }
     }
