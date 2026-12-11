@@ -121,16 +121,14 @@ function Get-SmokeVerdict {
     if ($ExitedBeforeStop) { $problems.Add('exited before the stop command.') }
     elseif (-not $StopSent) { $problems.Add("could not be stopped over RCON: $StopError") }
     elseif ($Log -notmatch 'Stopping (the )?server') { $problems.Add('did not log a clean shutdown.') }
+    $lost = if ($StopSent -and $StopError) { " The answer to the stop command was lost: $StopError" } else { '' }
     if ($Killed -and $null -eq $ExitCode) {
         $cause = if ($KillError) { " ($KillError)" } else { '' }
-        $problems.Add("did not exit on its own, and is still running after the kill$cause.")
+        $problems.Add("did not exit on its own, and is still running after the kill$cause.$lost")
     }
-    elseif ($Killed) {
-        $lost = if ($StopSent -and $StopError) { " The answer to the stop command was lost: $StopError" } else { '' }
-        $problems.Add("did not exit on its own and was killed.$lost")
-    }
+    elseif ($Killed) { $problems.Add("did not exit on its own and was killed.$lost") }
     elseif ($null -eq $ExitCode) { $problems.Add('left no exit code.') }
-    elseif ($ExitCode -ne 0) { $problems.Add("exited with code $ExitCode.") }
+    elseif ($ExitCode -ne 0) { $problems.Add("exited with code $ExitCode.$lost") }
     # Without the JAR, Forge warns that the world's data pack of the removed mod is missing: the
     # warnings only matter when the mod is loaded.
     if (-not $WithoutMod) {
