@@ -1,5 +1,11 @@
 pluginManagement {
     repositories {
+        // A repository that answers with an error stops the lookup instead of passing it on, so
+        // the toolchain plugin skips the Fabric and Central repositories it is not hosted on.
+        exclusiveContent {
+            forRepository { gradlePluginPortal() }
+            filter { includeGroupAndSubgroups 'org.gradle.toolchains' }
+        }
         maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
         mavenCentral()
         gradlePluginPortal()
