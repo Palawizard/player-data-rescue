@@ -322,6 +322,10 @@ try {
     # Set Compression (login packet 3) with threshold 0, then an empty frame.
     $botRun = Invoke-JoinBotAgainst -Answer ([byte[]](2, 3, 0, 0))
     Assert-That (($botRun.Output -match 'truncated 0-byte frame in phase LOGIN') -and ($botRun.Code -eq 4)) "the join client reports a truncated compressed frame ($($botRun.Output.Trim()))"
+    # Login Success, then a configuration disconnect whose NBT reason is a byte array that says 5
+    # bytes and holds none.
+    $botRun = Invoke-JoinBotAgainst -Answer ([byte[]](1, 2, 6, 2, 7, 0, 0, 0, 5))
+    Assert-That (($botRun.Output -match 'truncated 6-byte packet in phase CONFIGURATION') -and ($botRun.Code -eq 4)) "the join client reports a truncated NBT array ($($botRun.Output.Trim()))"
 
     # A port nothing listens on: taken from a listener stopped right away.
     $probe = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Loopback), 0
