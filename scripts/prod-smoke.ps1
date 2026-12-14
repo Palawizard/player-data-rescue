@@ -28,6 +28,7 @@ param(
 # replays some of them after the join client.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'smoke-helpers.ps1')
 . (Join-Path $PSScriptRoot 'smoke-scenarios.ps1')
 . (Join-Path $PSScriptRoot 'smoke-recurring.ps1')
 . (Join-Path $PSScriptRoot 'real-client.ps1')
@@ -59,15 +60,13 @@ function Get-File {
 }
 
 function Get-ModJar {
-    $libs = Join-Path (Get-BandDirectory $loaderConfig) 'build/libs'
-    $name = "$($loaderConfig.artifact)-$($modProps['mod_version']).jar"
-    $jar = Join-Path $libs $name
-    if (-not (Test-Path -LiteralPath $jar)) { throw "No release JAR $name in $libs. Build the band first." }
+    $jar = (Get-BuiltSmokeJars -Band $band -LoaderName $Loader -ModVersion $modProps['mod_version'])[0]
+    if (-not (Test-Path -LiteralPath $jar)) { throw "No release JAR $(Split-Path -Leaf $jar) in $(Split-Path -Parent $jar). Build the band first." }
     return $jar
 }
 
 function Get-TestModJar {
-    $jar = Join-Path (Get-BandDirectory $loaderConfig) "build/testmod/pdrtest-$($band.compileTarget)-$Loader.jar"
+    $jar = (Get-BuiltSmokeJars -Band $band -LoaderName $Loader -ModVersion $modProps['mod_version'])[1]
     if (-not (Test-Path -LiteralPath $jar)) { throw "No test mod JAR $jar. Build the band first." }
     return $jar
 }
@@ -88,8 +87,8 @@ function Install-InstallerServer {
     $log = Join-Path $serverDir 'install.log'
     # The installer writes its own log next to the current directory, so run it from the server folder.
     Push-Location -LiteralPath $serverDir
-    try { & $JavaExe '-jar' $installer '--installServer' $serverDir *> $log } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0) { throw "installServer failed, see $log." }
+    try { $run = Invoke-NativeCapture -FilePath $JavaExe -Arguments @('-jar', $installer, '--installServer', $serverDir) -LogPath $log } finally { Pop-Location }
+    if ($run.Code -ne 0) { throw "installServer failed (exit code $($run.Code)), see $log." }
 }
 
 function Get-InstallerLaunchArgs {
@@ -112,21 +111,8 @@ function Get-InstallerLaunchArgs {
 
 function Write-ServerConfig {
     Set-Content -LiteralPath (Join-Path $serverDir 'eula.txt') -Value 'eula=true' -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $serverDir 'server.properties') -Encoding ascii -Value @(
-        'online-mode=false'
-        'white-list=false'
-        "server-port=$ServerPort"
-        'enable-rcon=true'
-        "rcon.port=$RconPort"
-        "rcon.password=$rconPassword"
-        'view-distance=4'
-        'simulation-distance=4'
-        'spawn-protection=0'
-        # The join client never falls: on a world whose spawn is above the ground, the server
-        # would kick it for flying before a scenario ends.
-        'allow-flight=true'
-        'level-name=smokeworld'
-    )
+    Set-Content -LiteralPath (Join-Path $serverDir 'server.properties') -Encoding ascii -Value (
+        Get-SmokeServerProperties -ServerPort $ServerPort -RconPort $RconPort -RconPassword $rconPassword)
 }
 
 function Reset-ServerState {
@@ -134,48 +120,11 @@ function Reset-ServerState {
     $mods = Join-Path $serverDir 'mods'
     if (Test-Path -LiteralPath $mods) { Remove-Item -LiteralPath $mods -Recurse -Force }
     New-Item -ItemType Directory -Path $mods -Force | Out-Null
-    Copy-Item -LiteralPath $ModJar -Destination $mods
-    if ($TestModJar) { Copy-Item -LiteralPath $TestModJar -Destination $mods }
+    Copy-SmokeJars -Jars @(@($ModJar, $TestModJar) | Where-Object { $_ }) -ModsDir $mods -HashFile (Join-Path $serverDir 'smoke-jars.txt')
     foreach ($stale in 'smokeworld', 'logs', 'crash-reports', 'pdrtest.properties') {
         $path = Join-Path $serverDir $stale
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
-}
-
-function Read-ExactBytes {
-    param([System.IO.Stream]$Stream, [int]$Count)
-    $buffer = New-Object byte[] $Count
-    $offset = 0
-    while ($offset -lt $Count) {
-        $read = $Stream.Read($buffer, $offset, $Count - $offset)
-        if ($read -le 0) { throw 'RCON connection closed.' }
-        $offset += $read
-    }
-    return , $buffer
-}
-
-function Send-RconPacket {
-    param([System.IO.Stream]$Stream, [int]$RequestId, [int]$Type, [string]$Body)
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
-    $length = 4 + 4 + $bytes.Length + 2
-    $packet = New-Object byte[] (4 + $length)
-    [Array]::Copy([BitConverter]::GetBytes([int]$length), 0, $packet, 0, 4)
-    [Array]::Copy([BitConverter]::GetBytes($RequestId), 0, $packet, 4, 4)
-    [Array]::Copy([BitConverter]::GetBytes($Type), 0, $packet, 8, 4)
-    [Array]::Copy($bytes, 0, $packet, 12, $bytes.Length)
-    $Stream.Write($packet, 0, $packet.Length)
-    $Stream.Flush()
-}
-
-function Read-RconPacketId {
-    param([System.IO.Stream]$Stream)
-    $lengthBytes = Read-ExactBytes -Stream $Stream -Count 4
-    $payload = Read-ExactBytes -Stream $Stream -Count ([BitConverter]::ToInt32($lengthBytes, 0))
-    return [BitConverter]::ToInt32($payload, 0)
-}
-
-function Stop-ServerWithRcon {
-    Invoke-RconCommand -Command 'stop' | Out-Null
 }
 
 function Get-ServerLog {
@@ -203,15 +152,17 @@ function Invoke-Server {
         WorkingDirectory       = $serverDir
         RedirectStandardOutput = $stdout
         RedirectStandardError  = $stderr
-        PassThru               = $true
     }
     if ($OnWindows) { $startArgs.WindowStyle = 'Hidden' }
-    $process = Start-Process @startArgs
+    $process = Start-WatchedProcess $startArgs
+    $killed = $false
+    $killError = $null
 
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $started = $false
     $stopSent = $false
-    $rconFailures = 0
+    $stopError = $null
+    $exitedBeforeStop = $false
     $scenariosDone = [bool]$SkipScenarios -and -not $WithoutMod
     $scenarioError = $null
     try {
@@ -230,38 +181,50 @@ function Invoke-Server {
                     catch { $scenarioError = (@($scenarioError, $_.Exception.Message) | Where-Object { $_ }) -join [Environment]::NewLine }
                 }
             }
-            if ($started -and -not $stopSent) {
-                # The RCON listener can open a little after the "Done" line.
-                try { Stop-ServerWithRcon; $stopSent = $true }
-                catch { $rconFailures++; if ($rconFailures -gt 30) { throw "RCON stop failed: $($_.Exception.Message)" } }
+            if ($started) {
+                $stop = Stop-SmokeServer -Process $process -Port $RconPort -Password $rconPassword
+                $exitedBeforeStop = $stop.ExitedBeforeStop
+                $stopSent = $stop.StopSent
+                $stopError = $stop.StopError
+                break
             }
             Start-Sleep -Seconds 1
         }
-        if ($stopSent -and -not $process.HasExited) { $process.WaitForExit(60000) | Out-Null }
     } finally {
         if (-not $process.HasExited) {
             Write-Host '  server still running, killing it'
-            try { $process.Kill($true) } catch { & taskkill.exe /PID $process.Id /T /F 2>$null | Out-Null }
+            $killed = $true
+            # Process.Kill(bool) does not exist on Windows PowerShell 5.1 (.NET Framework): taskkill
+            # stops the tree there.
+            try { $process.Kill($true) } catch {
+                $killError = $_.Exception.Message
+                if ($OnWindows) {
+                    $taskkill = Invoke-NativeCapture -FilePath 'taskkill.exe' -Arguments @('/PID', "$($process.Id)", '/T', '/F')
+                    if ($taskkill.Code -ne 0) { $killError += "; taskkill exited with code $($taskkill.Code): $($taskkill.Output.Trim())" }
+                }
+            }
             $process.WaitForExit(30000) | Out-Null
         }
     }
 
-    $log = Get-ServerLog
+    # The checks read latest.log alone when it exists: Get-ServerLog also appends the console copy,
+    # which would put the scenario lines after the shutdown.
+    $latest = Join-Path $serverDir 'logs/latest.log'
+    $log = if (Test-Path -LiteralPath $latest) { Get-Content -LiteralPath $latest -Raw } else { Get-ServerLog }
     $tail = (Get-Content -LiteralPath $stderr -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
-    if (-not $started) { throw "$BandId/$Loader never reached 'Done! For help'.$([Environment]::NewLine)$tail" }
-    if ($scenarioError) { throw $scenarioError }
-    $loadedLine = ($log -split "`r?`n" | Where-Object { $_.Contains($expectedLine) } | Select-Object -First 1)
+    $verdict = Get-SmokeVerdict -Log $log -ModId $modId -ExpectedLine $expectedLine -WithoutMod ([bool]$WithoutMod) `
+        -Started $started -StopSent $stopSent -ExitedBeforeStop $exitedBeforeStop -StopError $stopError -Killed $killed -KillError $killError `
+        -ExitCode $(if ($process.HasExited) { $process.ExitCode } else { $null }) -ScenarioError $scenarioError -OutputTail $tail
+    $run = if ($WithoutMod) { 'run without the release JAR (S10)' } else { 'run with the release JAR' }
+    if ($verdict.Problems.Count -gt 0) {
+        $nl = [Environment]::NewLine
+        throw "$BandId/$Loader, $run`:$nl- $($verdict.Problems -join "$nl- ")"
+    }
     if ($WithoutMod) {
-        if ($loadedLine) { throw "$BandId/$Loader still loaded the mod after its JAR was removed." }
-        if (-not $stopSent) { throw "$BandId/$Loader could not be stopped over RCON." }
-        if ($log -notmatch 'Stopping (the )?server') { throw "$BandId/$Loader did not log a clean shutdown." }
         Write-Host "$BandId/$Loader OK: the world loaded and a player joined without the mod (S10)." -ForegroundColor Green
         return
     }
-    if (-not $loadedLine) { throw "$BandId/$Loader started, but the log has no '$expectedLine' line." }
-    if (-not $stopSent) { throw "$BandId/$Loader could not be stopped over RCON." }
-    if ($log -notmatch 'Stopping (the )?server') { throw "$BandId/$Loader did not log a clean shutdown." }
-    Write-Host "  log: $($loadedLine.Trim())"
+    Write-Host "  log: $($verdict.LoadedLine.Trim())"
     Write-Host "$BandId/$Loader OK: the release JAR loaded on a real dedicated server, which then stopped cleanly." -ForegroundColor Green
 }
 

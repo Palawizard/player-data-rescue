@@ -14,6 +14,36 @@ function Get-LoaderNames {
     @('forge', 'fabric', 'neoforge') | Where-Object { $Band.loaders.$_ }
 }
 
+function Assert-BandSelection {
+    # A filter that matches nothing would check nothing and still report success, and an empty
+    # name (-OnlyBands '') is falsy, so it would silently select every band.
+    param([string[]]$OnlyBands, [string[]]$OnlyLoaders)
+    $bands = @((Get-VersionMatrix).bands)
+    foreach ($id in $OnlyBands) {
+        if (-not ($bands | Where-Object { $_.id -eq $id })) {
+            throw "Unknown band '$id'. Bands: $(@($bands | ForEach-Object { $_.id }) -join ', ')."
+        }
+    }
+    $selected = @($bands | Where-Object { -not $OnlyBands -or $_.id -in $OnlyBands } | ForEach-Object {
+            Get-LoaderNames $_ | Where-Object { -not $OnlyLoaders -or $_ -in $OnlyLoaders }
+        })
+    if ($selected.Count -eq 0) {
+        throw "No band and loader match -OnlyBands '$($OnlyBands -join ',')' and -OnlyLoaders '$($OnlyLoaders -join ',')'."
+    }
+}
+
+function Read-PassedSmokeKeys {
+    # Returns band/loader -> smoke key for the PASS entries of results.json. Windows PowerShell 5.1
+    # passes a parsed JSON array down the pipeline as one object, so it is stored, then enumerated.
+    param([string]$Path)
+    $passed = @{}
+    $entries = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    foreach ($r in $entries) {
+        if ($r.Status -eq 'PASS' -and $r.SmokeKey) { $passed["$($r.Band)/$($r.Loader)"] = $r.SmokeKey }
+    }
+    return $passed
+}
+
 function Read-Properties {
     param([string]$Path)
     $result = @{}
@@ -95,6 +125,84 @@ function Invoke-Gradle {
         Pop-Location
         $env:JAVA_HOME = $previousJavaHome
     }
+}
+
+function Invoke-NativeCapture {
+    # Runs a native command and returns its exit code and output (stdout and stderr). Windows
+    # PowerShell 5.1 turns each stderr line of a redirected native command into an error record,
+    # which stops a script running with $ErrorActionPreference = 'Stop', so it is relaxed here.
+    # -LogPath gets each line as it comes, so a command that hangs or is cancelled leaves its log.
+    param([string]$FilePath, [string[]]$Arguments, [string]$LogPath)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $writer = $null
+    if ($LogPath) {
+        $writer = New-Object System.IO.StreamWriter -ArgumentList $LogPath, $false, (New-Object System.Text.UTF8Encoding -ArgumentList $false)
+        $writer.AutoFlush = $true
+    }
+    try {
+        $output = @(& $FilePath @Arguments 2>&1 | ForEach-Object {
+                $line = "$_"
+                if ($writer) { $writer.WriteLine($line) }
+                $line
+            })
+        return @{ Code = $LASTEXITCODE; Output = ($output -join [Environment]::NewLine) }
+    } finally {
+        if ($writer) { $writer.Dispose() }
+        $ErrorActionPreference = $previous
+    }
+}
+
+function Get-SmokeInputFiles {
+    # Every file besides the JARs that decides a smoke result: all the scripts (the smoke test
+    # dot-sources several of them), the join client, the band's gradle.properties (loader
+    # version), the root gradle.properties and the version matrix.
+    param([object]$LoaderConfig)
+    $scripts = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'scripts') -Filter '*.ps1' -File | Sort-Object Name | ForEach-Object { $_.FullName })
+    return $scripts + @(
+        (Join-Path $ProjectRoot 'testmod/join-bot/JoinBot.java')
+        (Join-Path (Get-BandDirectory $LoaderConfig) 'gradle.properties')
+        (Join-Path $ProjectRoot 'gradle.properties')
+        (Join-Path $ProjectRoot 'versions/version-matrix.json')
+    )
+}
+
+function Get-SmokeKey {
+    # Key of a passed smoke run: the hash of the JARs the server loaded (Get-FilesHash) and the
+    # hash of the files that drive the run (Get-SmokeInputFiles), or $null when one is missing.
+    param([string]$JarHash, [string]$InputHash)
+    if (-not $JarHash -or -not $InputHash) { return $null }
+    return "$JarHash-$InputHash"
+}
+
+function Get-BuiltSmokeJars {
+    # The release JAR and the test mod JAR of a band, in the order a smoke run copies and hashes
+    # them (Copy-SmokeJars), so that prod-smoke-all.ps1 finds the key of a passed run.
+    param([object]$Band, [string]$LoaderName, [string]$ModVersion)
+    $loaderConfig = $Band.loaders.$LoaderName
+    $bandDir = Get-BandDirectory $loaderConfig
+    return @(
+        (Join-Path $bandDir "build/libs/$($loaderConfig.artifact)-$ModVersion.jar")
+        (Join-Path $bandDir "build/testmod/pdrtest-$($Band.compileTarget)-$LoaderName.jar")
+    )
+}
+
+function Read-SmokeJarHash {
+    # Reads the hash that prod-smoke.ps1 wrote for the JARs it copied into the server: empty when
+    # one of them was missing. Get-Content -Raw gives $null for an empty file.
+    param([string]$Path)
+    return "$(Get-Content -LiteralPath $Path -Raw -ErrorAction Stop)".Trim()
+}
+
+function Get-FilesHash {
+    # One key for a list of files, or $null when one of them is missing.
+    param([string[]]$Paths)
+    $hashes = @()
+    foreach ($path in $Paths) {
+        if (-not (Test-Path -LiteralPath $path)) { return $null }
+        $hashes += (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    }
+    return ($hashes -join '-')
 }
 
 function Write-ResultLine {

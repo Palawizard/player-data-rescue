@@ -59,9 +59,10 @@ The scripts run on PowerShell 7 (`pwsh`, Windows, Linux or macOS) and on Windows
 ./scripts/prod-smoke-all.ps1 -SkipBuild                          every band and loader on a real server
 ./scripts/check-release-artifacts.ps1 -SkipBuild                 contents of the built JARs
 ./scripts/check-powershell-compat.ps1                            no PowerShell 7-only syntax in the scripts
+./scripts/test-script-helpers.ps1                                helpers of the build and smoke scripts
 ```
 
-Band ids and loaders are listed in `versions/version-matrix.json`. Server installs are cached in `build/prod-smoke`, and `prod-smoke-all.ps1` skips a band whose JARs and scenarios already passed. `prod-smoke.ps1 -SkipScenarios` only checks that the mod loads. To fix formatting, run `./gradlew spotlessApply` in `core/` or in a band folder, and `core/gradlew -p testmod spotlessApply` for the test mod and the join client. Scripts must not use PowerShell 7-only syntax (`??`, `?.`, the ternary operator, `&&`, `||`, `ForEach-Object -Parallel`): `check-powershell-compat.ps1` refuses it, and CI also parses every script with Windows PowerShell 5.1.
+Band ids and loaders are listed in `versions/version-matrix.json`. Server installs are cached in `build/prod-smoke`, and `prod-smoke-all.ps1 -SkipBuild` skips a band whose JARs, scripts, join client and `gradle.properties` all match a run that passed. `prod-smoke.ps1 -SkipScenarios` only checks that the mod loads. To fix formatting, run `./gradlew spotlessApply` in `core/` or in a band folder, and `core/gradlew -p testmod spotlessApply` for the test mod and the join client. Scripts must not use PowerShell 7-only syntax (`??`, `?.`, the ternary operator, `&&`, `||`, `ForEach-Object -Parallel`): `check-powershell-compat.ps1` refuses it, and CI also parses every script with Windows PowerShell 5.1.
 
 ## Releases
 
