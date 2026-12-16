@@ -52,13 +52,13 @@ MIT, so any modpack can include and redistribute the mod.
 
 ## ADR-007: Releases
 
-Status: Accepted.
+Status: Accepted. Amended by ADR-011: no Modrinth publishing.
 
 The version lives in `gradle.properties`, together with `CHANGELOG.md` and `.github/release-notes/v<version>.md`. `dev` is fast-forwarded to `main`, and pushing a `v<version>` tag creates the GitHub release and publishes to Modrinth and CurseForge. Both steps only happen on the maintainer's request. Details are in [release-checklist.md](release-checklist.md).
 
 ## ADR-008: Publishing tool
 
-Status: Accepted.
+Status: Accepted. Amended by ADR-011: no Modrinth publishing.
 
 `Kir-Antipov/mc-publish@v3`, one file per band and loader, followed by a job that sets the Modrinth environment through the API, as on Pala's Item Clear.
 
@@ -267,3 +267,11 @@ Options considered:
 - No new incident only for mod keys, back to a normal incident when core values changed or the record write failed, with each player's first payload kept in the record. It saves disk space, but adds cases where data lives only in the record, each needing its own checks.
 
 Why: the incident is the place that holds a backup, a report and restorable entries, and the rule of this mod is to never delete player data without a verified backup. Keeping it at every join means a record can be wrong, missing or closed without any loss. Retention (SPEC.md section 6) keeps incidents that still have a restorable entry, so a mod that keeps failing makes one small incident per join until an operator dismisses its entries.
+
+## ADR-011: Releases go to GitHub and CurseForge only
+
+Status: Accepted (2026-12-16). Amends ADR-007 and ADR-008.
+
+A `v<version>` tag creates the GitHub release and publishes to CurseForge. The workflow has no Modrinth job, variable or token any more, and the README image lives in `docs/assets/`.
+
+Why: Modrinth withheld the project from its public listing in December 2026. A release that still published there would send files nobody can find, or stop on a project it cannot read.
