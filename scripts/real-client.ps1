@@ -104,7 +104,7 @@ function Start-RealClient {
     # The first run of a version downloads it, so the launcher can take minutes before the game starts.
     $deadline = (Get-Date).AddMinutes(10)
     while ((Get-Date) -lt $deadline) {
-        $text = Get-Content -LiteralPath $output -Raw -ErrorAction SilentlyContinue
+        $text = Read-LogText -Path $output
         if ($text -match "(?m)^launched\t(\d+)") {
             return @{ Launcher = $launcherProcess; GamePid = [int]$Matches[1]; GameDir = $GameDir; Name = $Name }
         }
@@ -119,9 +119,7 @@ function Start-RealClient {
 
 function Get-RealClientLog {
     param([hashtable]$Client)
-    $latest = Join-Path $Client.GameDir 'logs/latest.log'
-    if (-not (Test-Path -LiteralPath $latest)) { return '' }
-    return [string](Get-Content -LiteralPath $latest -Raw -ErrorAction SilentlyContinue)
+    return Read-LogText -Path (Join-Path $Client.GameDir 'logs/latest.log')
 }
 
 function Test-RealClientRunning {

@@ -177,6 +177,20 @@ try {
     $readBack = "Write-Output first; Start-Sleep -Seconds 1; if ((Get-Content -LiteralPath '$liveLog' -Raw) -match 'first') { 'seen' } else { 'unseen' }"
     $live = Invoke-NativeCapture -FilePath (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-Command', $readBack) -LogPath $liveLog
     Assert-That ($live.Output -match 'seen' -and $live.Output -notmatch 'unseen') "Invoke-NativeCapture writes each line to its log as it comes ($($live.Output.Trim()))"
+    # A server writes its log while the smoke test measures it.
+    $growing = Join-Path $dir 'growing.log'
+    [System.IO.File]::WriteAllText($growing, 'start')
+    $writer = Start-Job -ArgumentList $growing -ScriptBlock {
+        param($path)
+        $line = 'x' * 200 + "`n"
+        for ($i = 0; $i -lt 20000; $i++) { [System.IO.File]::AppendAllText($path, $line) }
+    }
+    $lengths = @()
+    while ($writer.State -eq 'NotStarted' -or $writer.State -eq 'Running') { $lengths += (Read-LogText -Path $growing).Length }
+    Remove-Job -Job $writer -Force
+    $sorted = @($lengths | Sort-Object)
+    Assert-That ($lengths.Count -gt 20 -and $lengths[-1] -gt 200 -and ($lengths -join ',') -eq ($sorted -join ',')) "Read-LogText gives the whole text of a file that grows ($($lengths.Count) reads)"
+    Assert-That ((Read-LogText -Path (Join-Path $dir 'missing.log')) -eq '') 'Read-LogText gives nothing for a missing file'
     # CI shells end with 'exit $LASTEXITCODE': the 3 above must not become the script's result.
     $global:LASTEXITCODE = 0
 

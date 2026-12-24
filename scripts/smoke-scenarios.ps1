@@ -60,7 +60,7 @@ $scenarioDefinitions = @(
         JoinProof = 'pdrtest: deliberate failure: placement of S11Bot' }
     @{ Id = 'S11new'; Player = 'S11NewBot'; Prepare = @(); Join = @('throw-on-placement'); Setup = @(); Proof = '';
         JoinProof = 'pdrtest: deliberate failure: placement of S11NewBot' }
-    # Something in every place that is checked for lost data, so a false alarm would show here.
+    # Something in every place that the quick check looks at, so a false alarm would show here.
     @{ Id = 'S12'; Player = 'S12Bot'; Prepare = @(''); Join = @('', '', ''); Proof = '';
         Setup = @(@{ Command = 'item replace entity S12Bot weapon.mainhand with minecraft:diamond_sword'; Answer = (Get-RconAnswer AnyItem S12Bot) },
             @{ Command = 'enchant S12Bot minecraft:sharpness 3'; Answer = (Get-RconAnswer Enchant S12Bot) },
@@ -81,6 +81,12 @@ $scenarioDefinitions = @(
         Setup = @(@{ Command = 'item replace entity S17Bot armor.head with minecraft:brick 2'; Answer = (Get-RconAnswer Item S17Bot) },
             @{ Command = 'item replace entity S17Bot weapon.offhand with minecraft:brick 3'; Answer = (Get-RconAnswer Item S17Bot) },
             @{ Command = 'item replace entity S17Bot enderchest.0 with minecraft:brick 4'; Answer = (Get-RconAnswer Item S17Bot) },
+            # Whole data next to the rest: the detailed search runs on it too, and must leave it alone.
+            @{ Command = 'item replace entity S17Bot weapon.mainhand with minecraft:diamond_sword'; Answer = (Get-RconAnswer AnyItem S17Bot) },
+            @{ Command = 'enchant S17Bot minecraft:sharpness 3'; Answer = (Get-RconAnswer Enchant S17Bot) },
+            @{ Command = 'effect give S17Bot minecraft:speed 600'; Answer = (Get-RconAnswer Effect S17Bot) },
+            @{ Command = 'execute at S17Bot run summon minecraft:minecart ~ ~ ~'; Answer = (Get-RconAnswer Summon S17Bot) },
+            @{ Command = 'execute at S17Bot run ride S17Bot mount @e[type=minecraft:minecart,sort=nearest,limit=1]'; Answer = (Get-RconAnswer Ride S17Bot) },
             @{ Command = "item replace entity S17Bot container.17 with $shulkerBox"; Command1201 = "item replace entity S17Bot container.17 with $shulkerBox1201"; Answer = (Get-RconAnswer Box S17Bot) });
         Proof = 'renamed the first item inside slot 17 of S17Bot from minecraft:brick[\s\S]*added pdrtest_removed:energy to the data of S17Bot' }
 )
@@ -186,15 +192,12 @@ function Invoke-RconCommand {
 }
 
 function Get-LatestLogLength {
-    $latest = Join-Path $serverDir 'logs/latest.log'
-    if (-not (Test-Path -LiteralPath $latest)) { return 0 }
-    return (Get-Content -LiteralPath $latest -Raw).Length
+    return (Read-LogText -Path (Join-Path $serverDir 'logs/latest.log')).Length
 }
 
 function Get-LogSince {
     param([int]$Offset)
-    $latest = Join-Path $serverDir 'logs/latest.log'
-    $text = Get-Content -LiteralPath $latest -Raw
+    $text = Read-LogText -Path (Join-Path $serverDir 'logs/latest.log')
     if ($text.Length -le $Offset) { return '' }
     return $text.Substring($Offset)
 }
@@ -239,7 +242,7 @@ function Wait-JoinBot {
         try { $Bot.Process.Kill() } catch { Write-Host '  could not kill the join bot' }
         throw 'The join bot did not finish within 3 minutes.'
     }
-    return (Get-Content -LiteralPath $Bot.Output -Raw)
+    return Read-LogText -Path $Bot.Output
 }
 
 function Get-JoinOutcome {
@@ -673,7 +676,7 @@ function Invoke-SmokeScenarios {
     }
     # Invoke-ReinstallCheck brings the removed item back until the server stops, so the checks that
     # need it missing run before, and the ones that need it back run after.
-    foreach ($check in 'Invoke-OlderDataCheck', 'Invoke-UnwritableIncidentCheck', 'Invoke-ReinstallCheck', 'Invoke-DropAtFeetCheck', 'Invoke-RestoreCheck', 'Invoke-TeleportCheck') {
+    foreach ($check in 'Invoke-OlderDataCheck', 'Invoke-UnwritableIncidentCheck', 'Invoke-AttachmentRestoreCheck', 'Invoke-ReinstallCheck', 'Invoke-DropAtFeetCheck', 'Invoke-RestoreCheck', 'Invoke-TeleportCheck') {
         try {
             $summary += & $check
         } catch {

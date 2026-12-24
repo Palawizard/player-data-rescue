@@ -4,7 +4,8 @@
 # Uses from smoke-scenarios.ps1: Invoke-PrepareJoin, Invoke-RconCommand, Get-RconAnswer,
 # Set-PlayerModes, Start-JoinBot, Wait-JoinBot, Wait-JoinBotAfterFailure, Wait-ForLog,
 # Get-LatestLogLength, Get-LogSince, Get-PlayerIncidents, Get-PlayerDataFolder, Get-OfflineUuid;
-# from smoke-restore.ps1: Get-IncidentReport, Get-EntryStatus.
+# $shulkerBox, $shulkerBox1201; from smoke-restore.ps1: Invoke-RestoreJoin, Get-IncidentReport,
+# Get-EntryStatus; from smoke-recurring.ps1: Get-RecurringKey.
 
 function Invoke-OlderDataCheck {
     # The player file of a 1.20.1 server, with an item of a removed mod in slot 17: the game
@@ -26,26 +27,48 @@ function Invoke-OlderDataCheck {
 
 function Invoke-UnwritableIncidentCheck {
     # The incident folder of the player cannot be made, because a file has its name. The player
-    # must join as without the mod, and the log must hold the data of the lost item.
+    # must join as without the mod, with what the game kept of the shulker box, and the log must
+    # hold the data of each lost item.
     $player = 'BlockedBot'
-    $scenario = @{ Id = 'unwritable incident'; Player = $player; Setup = @(@{ Command = "item replace entity $player container.17 with minecraft:brick 12"; Answer = (Get-RconAnswer Item $player) }) }
-    Invoke-PrepareJoin -Scenario $scenario -Modes 'rename-item' -RunSetup $true | Out-Null
-    Set-PlayerModes -Player $player -Modes ''
+    $scenario = @{ Id = 'unwritable incident'; Player = $player; Setup = @(
+            @{ Command = "item replace entity $player container.16 with minecraft:brick 12"; Answer = (Get-RconAnswer Item $player) },
+            @{ Command = "item replace entity $player container.17 with $shulkerBox"; Command1201 = "item replace entity $player container.17 with $shulkerBox1201"; Answer = (Get-RconAnswer Box $player) }) }
+    Invoke-PrepareJoin -Scenario $scenario -Modes 'rename-item,rename-nested-item' -RunSetup $true | Out-Null
     $blocker = Join-Path $serverDir "smokeworld/playerdatarescue/$(Get-OfflineUuid -Name $player)"
     [System.IO.File]::WriteAllText($blocker, 'not a folder')
     try {
-        $offset = Get-LatestLogLength
-        $output = Wait-JoinBot -Bot (Start-JoinBot -Player $player -StaySeconds 4)
-        Start-Sleep -Seconds 2
-        $log = Get-LogSince -Offset $offset
+        $join = Invoke-RestoreJoin -ScenarioId 'unwritable incident' -Player $player -Modes ''
     } finally {
         [System.IO.File]::Delete($blocker)
     }
-    if ($output -notmatch 'left after staying') { throw "unwritable incident: $player could not stay: $output" }
-    if ($output.Contains('playerdatarescue.player')) { throw "unwritable incident: $player was told about a rescue that was not recorded." }
-    if ($log -notmatch "could not set aside the data the game dropped while loading $player") { throw 'unwritable incident: the log does not say that nothing was set aside.' }
-    if ($log -notmatch "lost inv\.17 of ${player}: .*pdrtest_removed:brass_ingot") { throw 'unwritable incident: the log does not hold the data of the lost item.' }
-    return "unwritable incident: $player joined, the data of inv.17 is in the log"
+    if ($join.Output.Contains('playerdatarescue.player')) { throw "unwritable incident: $player was told about a rescue that was not recorded." }
+    if ($join.Log -notmatch "could not set aside the data the game dropped while loading $player") { throw 'unwritable incident: the log does not say that nothing was set aside.' }
+    $slots = @('inv.16')
+    if ($band.compileTarget -ne '1.20.1') { $slots += 'inv.17' }
+    foreach ($slot in $slots) {
+        if ($join.Log -notmatch "lost $([regex]::Escape($slot)) of ${player}: .*pdrtest_removed:brass_ingot") { throw "unwritable incident: the log does not hold the data lost from $slot." }
+    }
+    if ($join.Slot -notmatch 'minecraft:shulker_box' -or $join.Slot -notmatch 'minecraft:diamond') { throw "unwritable incident: slot 17 does not hold the shulker box with its diamonds: $($join.Slot)" }
+    return "unwritable incident: $player joined with the shulker box and its diamonds, the data of $($slots -join ' and ') is in the log"
+}
+
+function Invoke-AttachmentRestoreCheck {
+    # The attachment S2 set aside. A first restore while its reader still throws must set it aside
+    # again, which shows that the restore puts it where the loader reads it. The second one, with
+    # the reader fixed, must be kept.
+    $player = 'S2Bot'
+    $entry = Get-RecurringKey
+    $incident = @(Get-PlayerIncidents -Player $player)[0]
+    foreach ($step in @{ Modes = 'attach,attachment-throws'; Status = 'set_aside_again' }, @{ Modes = 'attach'; Status = 'restored' }) {
+        $answer = Invoke-RconCommand -Command "pdrescue restore $player $($incident.Name) $entry"
+        if ($answer -notmatch 'will be restored at their next join') { throw "restore of ${entry}: answered $answer" }
+        $join = Invoke-RestoreJoin -ScenarioId "restore of $entry" -Player $player -Modes $step.Modes
+        $status = Get-EntryStatus -Incident $incident -Entry $entry
+        if ($status -ne $step.Status) { throw "restore of ${entry}: '$status' with the modes $($step.Modes), expected $($step.Status)." }
+        if ($join.Log -match "Couldn't place player in world") { throw "restore of ${entry}: the join failed." }
+        $incident = @(Get-PlayerIncidents -Player $player | Where-Object { @((Get-IncidentReport -Incident $_).entries | Where-Object { $_.id -eq $entry -and $_.status -eq 'quarantined' }).Count -gt 0 -and (Get-IncidentReport -Incident $_).trigger -ne 'RESTORE' }) | Select-Object -Last 1
+    }
+    return "restore of $entry of ${player}: set aside again while its reader throws, restored once it does not"
 }
 
 function Invoke-FullInventoryJoin {
@@ -60,9 +83,13 @@ function Invoke-FullInventoryJoin {
         Start-Sleep -Seconds 1
         $slot = (Invoke-RconCommand -Command "data get entity $player Inventory[{Slot:17b}]").Trim()
         $dropped = @{}
+        $content = @{ 'minecraft:brick' = ''; 'minecraft:shulker_box' = '' }
+        if ($band.compileTarget -ne '1.20.1') {
+            $content['minecraft:shulker_box'] = ',components:{"minecraft:container":[{slot:0,item:{id:"minecraft:brick",count:12}},{slot:1,item:{id:"minecraft:diamond",count:3}}]}'
+        }
         foreach ($item in 'minecraft:brick', 'minecraft:shulker_box') {
             # An "execute if" that does not match answers "Test failed".
-            $answer = (Invoke-RconCommand -Command "execute at $player if entity @e[type=minecraft:item,distance=..6,nbt={Item:{id:`"$item`"}}]").Trim()
+            $answer = (Invoke-RconCommand -Command "execute at $player if entity @e[type=minecraft:item,distance=..6,nbt={Item:{id:`"$item`"$($content[$item])}}]").Trim()
             $dropped[$item] = $(if ($answer -match 'count: (\d+)') { [int]$Matches[1] } else { 0 })
         }
         if ($Fill) {
@@ -84,7 +111,8 @@ function Invoke-FullInventoryJoin {
 
 function Invoke-DropAtFeetCheck {
     # What S17 set aside, once the item exists again. The slot of the shulker box must be empty on
-    # 1.21.1 and 26.3, or the restore would make a second one; 1.20.1 lost nothing of it.
+    # 1.21.1 and 26.3, or the restore would make a second one; 1.20.1 lost nothing of it. Its
+    # content must come back whole.
     $player = 'S17Bot'
     $incident = @(Get-PlayerIncidents -Player $player)[0]
     $boxAside = $band.compileTarget -ne '1.20.1'

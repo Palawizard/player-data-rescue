@@ -134,7 +134,7 @@ function Get-ServerLog {
     $stdout = Join-Path $serverDir 'smoke.stdout.log'
     $text = ''
     foreach ($path in $latest, $stdout) {
-        if (Test-Path -LiteralPath $path) { $text += (Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue) }
+        $text += Read-LogText -Path $path
     }
     return $text
 }
@@ -212,7 +212,7 @@ function Invoke-Server {
     # The checks read latest.log alone when it exists: Get-ServerLog also appends the console copy,
     # which would put the scenario lines after the shutdown.
     $latest = Join-Path $serverDir 'logs/latest.log'
-    $log = if (Test-Path -LiteralPath $latest) { Get-Content -LiteralPath $latest -Raw } else { Get-ServerLog }
+    $log = if (Test-Path -LiteralPath $latest) { Read-LogText -Path $latest } else { Get-ServerLog }
     $tail = (Get-Content -LiteralPath $stderr -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
     $verdict = Get-SmokeVerdict -Log $log -ModId $modId -ExpectedLine $expectedLine -WithoutMod ([bool]$WithoutMod) `
         -Started $started -StopSent $stopSent -ExitedBeforeStop $exitedBeforeStop -StopError $stopError -Killed $killed -KillError $killError `
