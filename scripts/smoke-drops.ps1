@@ -53,22 +53,28 @@ function Invoke-UnwritableIncidentCheck {
 }
 
 function Invoke-AttachmentRestoreCheck {
-    # The attachment S2 set aside. A first restore while its reader still throws must set it aside
-    # again, which shows that the restore puts it where the loader reads it. The second one, with
-    # the reader fixed, must be kept.
-    $player = 'S2Bot'
+    # The player's attachment has a value that nothing else writes. While its reader throws, the mod
+    # sets it aside and the player is saved without that value. A first restore with the reader still
+    # throwing must set it aside again; the second one, with the reader fixed, must bring the value back.
+    $player = 'MarkBot'
     $entry = Get-RecurringKey
-    $incident = @(Get-PlayerIncidents -Player $player)[0]
-    foreach ($step in @{ Modes = 'attach,attachment-throws'; Status = 'set_aside_again' }, @{ Modes = 'attach'; Status = 'restored' }) {
+    $marked = "saved attachment pdrtest:broken of $player as int 77"
+    $offset = Invoke-PrepareJoin -Scenario @{ Id = "restore of $entry"; Player = $player; Setup = @() } -Modes 'attach-marked' -RunSetup $false
+    if ((Get-LogSince -Offset $offset) -notmatch $marked) { throw "restore of ${entry}: the marked attachment of $player was never saved." }
+    $join = Invoke-RestoreJoin -ScenarioId "restore of $entry" -Player $player -Modes 'attachment-throws'
+    if ($join.Log -match $marked) { throw "restore of ${entry}: $player still has the attachment before the restore." }
+    foreach ($step in @{ Modes = 'attachment-throws'; Status = 'set_aside_again' }, @{ Modes = ''; Status = 'restored' }) {
+        $incident = @(Get-PlayerIncidents -Player $player | Where-Object { @((Get-IncidentReport -Incident $_).entries | Where-Object { $_.id -eq $entry -and $_.status -eq 'quarantined' }).Count -gt 0 -and (Get-IncidentReport -Incident $_).trigger -ne 'RESTORE' }) | Select-Object -Last 1
+        if (-not $incident) { throw "restore of ${entry}: no incident of $player holds it." }
         $answer = Invoke-RconCommand -Command "pdrescue restore $player $($incident.Name) $entry"
         if ($answer -notmatch 'will be restored at their next join') { throw "restore of ${entry}: answered $answer" }
         $join = Invoke-RestoreJoin -ScenarioId "restore of $entry" -Player $player -Modes $step.Modes
         $status = Get-EntryStatus -Incident $incident -Entry $entry
-        if ($status -ne $step.Status) { throw "restore of ${entry}: '$status' with the modes $($step.Modes), expected $($step.Status)." }
+        if ($status -ne $step.Status) { throw "restore of ${entry}: '$status' with the modes '$($step.Modes)', expected $($step.Status)." }
         if ($join.Log -match "Couldn't place player in world") { throw "restore of ${entry}: the join failed." }
-        $incident = @(Get-PlayerIncidents -Player $player | Where-Object { @((Get-IncidentReport -Incident $_).entries | Where-Object { $_.id -eq $entry -and $_.status -eq 'quarantined' }).Count -gt 0 -and (Get-IncidentReport -Incident $_).trigger -ne 'RESTORE' }) | Select-Object -Last 1
+        if (($join.Log -match $marked) -ne ($step.Status -eq 'restored')) { throw "restore of ${entry}: '$status', but the log says otherwise about the value of $player." }
     }
-    return "restore of $entry of ${player}: set aside again while its reader throws, restored once it does not"
+    return "restore of $entry of ${player}: set aside again while its reader throws, its value back once it does not"
 }
 
 function Invoke-FullInventoryJoin {

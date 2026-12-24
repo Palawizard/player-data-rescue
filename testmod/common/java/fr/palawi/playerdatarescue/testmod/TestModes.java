@@ -39,6 +39,10 @@ public final class TestModes {
     public static final String TRUNCATE_BOTH = "truncate-both";
     /** On login, give the player the test attachment so it is saved. */
     public static final String ATTACH = "attach";
+    /** Like {@link #ATTACH}, but saved as {@link #MARK}, which later saves keep as long as the player reads it. */
+    public static final String ATTACH_MARKED = "attach-marked";
+
+    public static final int MARK = 77;
     /** The test attachment's reader throws for this player. */
     public static final String ATTACHMENT_THROWS = "attachment-throws";
     /** The test attachment is saved in a form its own reader rejects. */
@@ -98,6 +102,11 @@ public final class TestModes {
         if (read && has(playerName, PLACEMENT_REJECTS_ATTACHMENT)) {
             throw failure("placement of " + playerName + " with attachment " + ATTACHMENT_ID);
         }
+    }
+
+    /** The value to save the test attachment with. */
+    public static int attachmentValue(String playerName, int value) {
+        return has(playerName, ATTACH_MARKED) ? MARK : value;
     }
 
     public static boolean has(String playerName, String mode) {

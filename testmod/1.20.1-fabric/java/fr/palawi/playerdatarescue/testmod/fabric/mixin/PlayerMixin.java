@@ -7,6 +7,7 @@ import net.minecraft.world.entity.player.Player;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -20,20 +21,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class PlayerMixin {
     private static final Logger PDRTEST_LOGGER = LoggerFactory.getLogger("pdrtest");
 
+    @Unique
+    private int pdrtest$value = 42;
+
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
     private void pdrtest$write(CompoundTag tag, CallbackInfo ci) {
         tag.putInt(TestModes.KEPT_KEY, 1);
         boolean unreadable = TestModes.has(pdrtest$name(), TestModes.UNREADABLE_ATTACHMENT);
+        int value = TestModes.attachmentValue(pdrtest$name(), pdrtest$value);
         PDRTEST_LOGGER.info(
                 "{}saved attachment {} of {} as {}",
                 TestModes.LOG_PREFIX,
                 TestModes.ATTACHMENT_ID,
                 pdrtest$name(),
-                unreadable ? "unreadable" : "int");
+                unreadable ? "unreadable" : "int " + value);
         if (unreadable) {
             tag.putString(TestModes.ATTACHMENT_ID, "unreadable");
         } else {
-            tag.putInt(TestModes.ATTACHMENT_ID, 42);
+            tag.putInt(TestModes.ATTACHMENT_ID, value);
         }
     }
 
@@ -47,8 +52,9 @@ abstract class PlayerMixin {
         if (TestModes.has(name, TestModes.ATTACHMENT_THROWS)) {
             throw TestModes.failure("reading attachment " + TestModes.ATTACHMENT_ID + " of " + name);
         }
-        if (!tag.contains(TestModes.ATTACHMENT_ID, Tag.TAG_INT)
-                && TestModes.has(name, TestModes.UNREADABLE_ATTACHMENT)) {
+        if (tag.contains(TestModes.ATTACHMENT_ID, Tag.TAG_INT)) {
+            pdrtest$value = tag.getInt(TestModes.ATTACHMENT_ID);
+        } else if (TestModes.has(name, TestModes.UNREADABLE_ATTACHMENT)) {
             throw TestModes.failure("attachment " + TestModes.ATTACHMENT_ID + " of " + name + " cannot read back "
                     + tag.get(TestModes.ATTACHMENT_ID));
         }
