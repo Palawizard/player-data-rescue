@@ -179,4 +179,34 @@ class RestoreMergeTest {
 
         assertEquals(before, s2);
     }
+
+    @Test
+    void fabricAttachmentsGoBackNextToTheOnesThePlayerHas() {
+        NbtCompound current = new NbtCompound()
+                .put(
+                        "fabric:attachments",
+                        new NbtCompound().put("a:kept", NbtValue.ofInt(1)).put("x:energy", NbtValue.ofInt(2)));
+
+        RestoreMerge.Result result = RestoreMerge.apply(
+                current,
+                List.of(
+                        new RestoreMerge.Piece("1", "attachment.x:energy", NbtValue.ofInt(5), Optional.empty()),
+                        new RestoreMerge.Piece(
+                                "2",
+                                "section.fabric:attachments",
+                                new NbtCompound().put("y:energy", NbtValue.ofInt(6)),
+                                Optional.empty())),
+                "fabric:attachments");
+
+        assertEquals(
+                new NbtCompound()
+                        .put("a:kept", NbtValue.ofInt(1))
+                        .put("x:energy", NbtValue.ofInt(5))
+                        .put("y:energy", NbtValue.ofInt(6)),
+                result.data().compound("fabric:attachments").orElseThrow());
+        assertEquals(
+                List.of(new Placed("attachment.y:energy", NbtValue.ofInt(6))),
+                result.placed().get("2"));
+        assertEquals(NbtValue.ofInt(2), result.replaced().get(0).payload());
+    }
 }

@@ -66,6 +66,7 @@ public final class OddLoads {
                                 .map(r -> new Loaded(player, r.tag())));
             }
         } catch (RuntimeException | LinkageError e) {
+            DropService.unchecked(id);
             LOGGER.error(
                     "[{}] could not check what the game loaded for {} ({}); anything it dropped is lost at the next"
                             + " save, as without this mod",

@@ -70,7 +70,7 @@ public final class RestoreMerge {
             List<String> applied,
             Map<String, String> refused,
             List<Replaced> replaced,
-            Map<String, List<NbtTag>> placed,
+            Map<String, List<Placed>> placed,
             Map<String, List<NbtCompound>> drops) {
 
         public List<NbtCompound> toDrop() {
@@ -83,7 +83,7 @@ public final class RestoreMerge {
     private final List<String> applied = new ArrayList<>();
     private final Map<String, String> refused = new LinkedHashMap<>();
     private final List<Replaced> replaced = new ArrayList<>();
-    private final Map<String, List<NbtTag>> placed = new LinkedHashMap<>();
+    private final Map<String, List<Placed>> placed = new LinkedHashMap<>();
     private final Map<String, List<NbtCompound>> drops = new LinkedHashMap<>();
     /** The keys an earlier entry of this merge replaced: a second entry on the same key is refused. */
     private final Set<String> taken = new HashSet<>();
@@ -126,7 +126,7 @@ public final class RestoreMerge {
                 merge.applied.add(piece.key());
             }
         }
-        Map<String, List<NbtTag>> placed = new LinkedHashMap<>();
+        Map<String, List<Placed>> placed = new LinkedHashMap<>();
         merge.placed.forEach((id, tags) -> placed.put(id, List.copyOf(tags)));
         Map<String, List<NbtCompound>> drops = new LinkedHashMap<>();
         merge.drops.forEach((id, stacks) -> drops.put(id, List.copyOf(stacks)));
@@ -274,7 +274,7 @@ public final class RestoreMerge {
         }
         stack.put("Slot", NbtValue.ofByte((byte) slot.get().intValue()));
         list.add(stack);
-        placed.get(current).add(stack);
+        place((containerKey.equals(INVENTORY) ? "inv." : "ender.") + slot.get(), stack);
         return Optional.empty();
     }
 
@@ -286,7 +286,7 @@ public final class RestoreMerge {
         NbtCompound equipment = compound(null, EQUIPMENT);
         if (!equipment.contains(slot)) {
             equipment.put(slot, stack);
-            placed.get(current).add(stack);
+            place("equip." + slot, stack);
             return Optional.empty();
         }
         stack.remove("Slot");
@@ -314,7 +314,7 @@ public final class RestoreMerge {
             }
         }
         effects.add(effect);
-        placed.get(current).add(effect);
+        place("effect." + name, effect);
         return Optional.empty();
     }
 
@@ -324,18 +324,22 @@ public final class RestoreMerge {
             return Optional.of(takenReason(keyClaim(container, key)));
         }
         NbtCompound target = container == null ? data : compound(null, container);
+        String id = switch (section) {
+            case ATTACHMENTS -> "attachment." + key;
+            case RECIPE_BOOK -> "recipes";
+            default -> "key." + key;
+        };
         NbtTag before = target.get(key);
         if (before != null) {
-            String id = switch (section) {
-                case ATTACHMENTS -> "attachment." + key;
-                case RECIPE_BOOK -> "recipes";
-                default -> "key." + key;
-            };
             replaced.add(new Replaced(id, section, Optional.empty(), before));
         }
         target.put(key, payload);
-        placed.get(current).add(payload);
+        place(id, payload);
         return Optional.empty();
+    }
+
+    private void place(String unitId, NbtTag tag) {
+        placed.get(current).add(new Placed(unitId, tag));
     }
 
     private NbtList list(String key) {

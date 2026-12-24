@@ -1,6 +1,7 @@
 package fr.palawi.playerdatarescue.core.drops;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +15,7 @@ import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.incident.Trigger;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.nbt.NbtList;
+import fr.palawi.playerdatarescue.core.nbt.NbtTag;
 import fr.palawi.playerdatarescue.core.nbt.NbtValue;
 import fr.palawi.playerdatarescue.core.rescue.RescueResult;
 import java.util.HashMap;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /** Real player files, with a probe that answers as a game where only {@code minecraft} ids exist. */
@@ -54,7 +57,9 @@ class SilentDropsTest {
         final Map<String, Throwable> attachments = new HashMap<>();
         final Set<String> moved = new HashSet<>();
         final Set<String> failing = new HashSet<>();
-        NbtCompound saved = new NbtCompound();
+        /** A key the test mod writes back under a name of its own. */
+        NbtCompound saved = new NbtCompound().put("pdrtest_alias:kept", NbtValue.ofInt(1));
+
         int saves;
 
         @Override
@@ -138,7 +143,7 @@ class SilentDropsTest {
 
         List<SilentDrops.Drop> drops = drops(data, game, "pdrtest");
 
-        assertEquals(List.of("inv.17", "key.pdrtest_removed:energy"), ids(drops));
+        assertEquals(List.of("inv.17", "attachment.pdrtest_removed:energy", "key.pdrtest_removed:energy"), ids(drops));
         assertTrue(drops.get(0).inPart());
         assertEquals(List.of(REMOVED_MOD), drops.get(0).aside().suspects());
         assertEquals(
@@ -202,7 +207,7 @@ class SilentDropsTest {
         assertEquals(
                 List.of("inv.17"),
                 found.unchecked().keySet().stream().map(Unit::id).toList());
-        assertEquals(List.of("key.pdrtest_removed:energy"), ids(found.drops()));
+        assertEquals(List.of("attachment.pdrtest_removed:energy", "key.pdrtest_removed:energy"), ids(found.drops()));
     }
 
     /** The shulker box of S17Bot, as saved in slot 17. */
@@ -369,5 +374,73 @@ class SilentDropsTest {
         assertEquals(Outcome.RESCUED, alone.outcome());
         assertEquals(List.of(REMOVED_MOD), alone.suspects());
         assertTrue(alone.lastFailure() == null);
+    }
+
+    @Test
+    void aContainerTheGameCannotSaveIsJudgedByTheItemsItHeld() throws Exception {
+        Game game = new Game();
+        game.stacks.put("inv.17", DropProbe.Stack.keptInPart("unknown item", Optional.empty()));
+
+        List<SilentDrops.Drop> drops =
+                drops(Fixtures.read("1.21.1-fabric/S17Bot.dat"), game, "pdrtest", "pdrtest_removed");
+
+        assertEquals(List.of("inv.17"), ids(drops));
+    }
+
+    @Test
+    void aLostStackIsSetAsideWithoutTouchingWhatTookItsSlot() throws Exception {
+        Game game = new Game();
+        game.stacks.put("inv.17", DropProbe.Stack.dropped("unknown item"));
+        game.moved.add("inv.17");
+
+        List<SilentDrops.Drop> drops = drops(Fixtures.read("1.21.1-fabric/S1Bot.dat"), game, "pdrtest");
+
+        assertEquals(List.of("inv.17"), ids(drops));
+        assertFalse(drops.get(0).inPart());
+    }
+
+    @Test
+    void aSlotSavedAsEmptyIsNotALoss() throws Exception {
+        for (Map.Entry<String, NbtValue> empty : Map.of(
+                        "id", NbtValue.ofString("minecraft:air"), "count", NbtValue.ofInt(0))
+                .entrySet()) {
+            NbtCompound data = Fixtures.read("1.21.1-fabric/S1Bot.dat");
+            for (NbtTag stack : data.list("Inventory").orElseThrow().elements()) {
+                ((NbtCompound) stack).put(empty.getKey(), empty.getValue());
+            }
+            Game game = new Game();
+            game.stacks.put("inv.17", DropProbe.Stack.dropped("empty"));
+
+            assertEquals(List.of(), ids(drops(data, game, "pdrtest")), empty.getKey());
+        }
+    }
+
+    @Test
+    void anEffectAndAVehicleTheGameKnowsAreNotLosses() throws Exception {
+        NbtCompound data = Fixtures.read("1.21.1-forge/S4Bot.dat");
+        data.compound("RootVehicle")
+                .flatMap(vehicle -> vehicle.compound("Entity"))
+                .orElseThrow()
+                .put("id", NbtValue.ofString("minecraft:minecart"));
+        NbtList effects = new NbtList(NbtTag.COMPOUND);
+        effects.add(new NbtCompound().put("id", NbtValue.ofString("minecraft:speed")));
+        data.put("active_effects", effects);
+
+        assertEquals(List.of(), ids(drops(data, new Game(), "pdrtest")));
+    }
+
+    @Test
+    void aFailedSaveLeavesEveryKeyUnchecked() throws Exception {
+        NbtCompound data = Fixtures.read("1.21.1-fabric/S1Bot.dat");
+        data.put("gone:a", NbtValue.ofInt(1)).put("gone:b", NbtValue.ofInt(1));
+        Game game = new Game();
+        game.saved = null;
+
+        SilentDrops.Found found = SilentDrops.find(data, DATA_VERSION, game, installed("pdrtest"), Set.of());
+
+        assertEquals(List.of(), ids(found.drops()));
+        assertEquals(
+                Set.of("key.gone:a", "key.gone:b"),
+                found.unchecked().keySet().stream().map(Unit::id).collect(Collectors.toSet()));
     }
 }

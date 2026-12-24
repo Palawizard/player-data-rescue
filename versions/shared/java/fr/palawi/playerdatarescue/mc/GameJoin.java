@@ -14,6 +14,14 @@ import java.util.UUID;
  * game calls the rescue needs. Each {@code common-<minecraft>} folder implements it.
  */
 public interface GameJoin {
+    enum DropAtFeet {
+        DROPPED,
+        /** The game cannot read the whole stack; nothing was dropped. */
+        UNREAD,
+        /** The item did not enter the world: another mod cancelled it, or put its own in its place. */
+        REFUSED
+    }
+
     /** The running server: a new start, or a new integrated server, is a new object. */
     Object server();
 
@@ -53,10 +61,9 @@ public interface GameJoin {
 
     /**
      * Drops a restored stack that found no free slot at the player's feet, with no pickup delay
-     * (SPEC.md section 7.1), after the data fixes from {@code dataVersion}. False, with nothing
-     * dropped, when the game cannot read the whole stack.
+     * (SPEC.md section 7.1), after the data fixes from {@code dataVersion}.
      */
-    boolean dropAtFeet(NbtCompound stack, Optional<Integer> dataVersion);
+    DropAtFeet dropAtFeet(NbtCompound stack, Optional<Integer> dataVersion);
 
     /**
      * Tells every online operator except the joining player about a recurring issue; returns how

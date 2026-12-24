@@ -8,6 +8,7 @@ import com.google.gson.JsonParser;
 import fr.palawi.playerdatarescue.core.attribution.Suspect;
 import fr.palawi.playerdatarescue.core.data.PlayerData;
 import fr.palawi.playerdatarescue.core.data.Unit;
+import fr.palawi.playerdatarescue.core.drops.DroppedException;
 import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.io.AtomicFiles;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
@@ -97,7 +98,8 @@ public final class RecurringIssues {
      * slot or an effect is gone from the data once set aside, and a minimal profile sets whole
      * sections aside, not one key. A unit counts only when the rescue singled out its mod: when one
      * failed load made it set aside the units of several mods at once, because no suspect matched,
-     * it cannot tell which one broke, so none of them counts. A key without a namespace is its own
+     * it cannot tell which one broke, so none of them counts. What the game drops by itself does not
+     * count either: no mod writes it again, so it is gone from the data. A key without a namespace is its own
      * mod here, since nothing ties it to another key.
      */
     public static Optional<List<Failure>> failures(RescueResult result) {
@@ -110,6 +112,7 @@ public final class RecurringIssues {
         }
         return Optional.of(result.aside().stream()
                 .filter(a -> modData(a.unit()))
+                .filter(a -> !(a.failure() instanceof DroppedException))
                 .filter(a -> namespaces.get(a.failure()).size() == 1)
                 .map(a -> new Failure(
                         a.unit().id(),

@@ -42,6 +42,7 @@ public final class OddLoads {
                 DropService.loaded(id, data.filter(tag -> odd(player, tag)).map(tag -> new Loaded(player, tag)));
             }
         } catch (RuntimeException | LinkageError e) {
+            DropService.unchecked(id);
             LOGGER.error(
                     "[{}] could not check what the game loaded for {} ({}); anything it dropped is lost at the next"
                             + " save, as without this mod",

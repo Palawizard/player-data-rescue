@@ -34,8 +34,8 @@ final class DropService {
     private static final String UNCHECKED_REASON =
             "it could not be checked after the join; look at what the player has before restoring it again";
 
-    /** The last load of each player who is joining, only when it looked odd. */
-    private static final Map<UUID, LoadedPlayer> ODD_LOADS = new HashMap<>();
+    /** The last load of each player who is joining, only when it looked odd; empty when that check failed. */
+    private static final Map<UUID, Optional<LoadedPlayer>> ODD_LOADS = new HashMap<>();
     /** See {@link SilentDrops.Found#writtenBack}. The installed mods decide it, so it holds as long as the process. */
     private static final Set<String> WRITTEN_BACK = new HashSet<>();
 
@@ -58,10 +58,15 @@ final class DropService {
     /** The game loaded this player; {@code odd} is empty when nothing can be missing. */
     static void loaded(UUID id, Optional<LoadedPlayer> odd) {
         if (odd.isPresent()) {
-            ODD_LOADS.put(id, odd.get());
+            ODD_LOADS.put(id, odd);
         } else if (!ODD_LOADS.isEmpty()) {
             ODD_LOADS.remove(id);
         }
+    }
+
+    /** The band could not tell whether this load looks odd; it logged why. */
+    static void unchecked(UUID id) {
+        ODD_LOADS.put(id, Optional.empty());
     }
 
     /**
@@ -102,10 +107,15 @@ final class DropService {
      * tells {@link RestoreService} when an entry it follows cannot be decided.
      */
     static Search search(GameJoin join) {
-        LoadedPlayer player = ODD_LOADS.isEmpty() ? null : ODD_LOADS.remove(join.id());
-        if (player == null) {
+        Optional<LoadedPlayer> odd = ODD_LOADS.isEmpty() ? null : ODD_LOADS.remove(join.id());
+        if (odd == null) {
             return Search.NOTHING;
         }
+        if (odd.isEmpty()) {
+            RestoreService.unknown(join, UNCHECKED_REASON);
+            return Search.UNCHECKED;
+        }
+        LoadedPlayer player = odd.get();
         SilentDrops.Found found;
         try {
             if (!player.inWorld()) {
@@ -142,10 +152,7 @@ final class DropService {
                         join.name(),
                         Snbt.write(unit.payload()),
                         failure));
-        if (!found.unchecked().isEmpty()) {
-            RestoreService.lost(
-                    join, found.unchecked().keySet().stream().map(Unit::payload).toList(), UNCHECKED_REASON);
-        }
+        found.unchecked().keySet().forEach(unit -> RestoreService.missing(join, unit, false, UNCHECKED_REASON));
         for (SilentDrops.Drop moved : found.moved()) {
             LOGGER.warn(
                     "[{}] {} joined, and {} ({}), but something moved that stack out of its slot already, so it is"
@@ -155,6 +162,11 @@ final class DropService {
                     moved.aside().failure().getMessage(),
                     moved.aside().unit().id(),
                     Snbt.write(moved.aside().unit().payload()));
+            RestoreService.missing(
+                    join,
+                    moved.aside().unit(),
+                    true,
+                    "the game lost an item inside this stack, which only the server log and this incident hold");
         }
         return new Search(player, found.drops(), found.unchecked().isEmpty());
     }
@@ -186,23 +198,11 @@ final class DropService {
                     ModInfo.MOD_ID,
                     join.name(),
                     e);
-            search.asides()
-                    .forEach(aside -> LOGGER.error(
-                            "[{}] lost {} of {}: {}",
-                            ModInfo.MOD_ID,
-                            aside.unit().id(),
-                            join.name(),
-                            Snbt.write(aside.unit().payload())));
-            RestoreService.lost(
-                    join,
-                    search.asides().stream()
-                            .map(aside -> aside.unit().payload())
-                            .toList(),
-                    "the game dropped it again, and it could not be set aside (see the server log)");
+            lost(join, search.asides(), search);
             return false;
         }
         RestoreService.rescued(join, result, folder);
-        clearSlots(join, search, folder);
+        clearSlots(join, search, incident, folder);
         LOGGER.warn(
                 "[{}] {} joined, but the game could not load {} part(s) of the saved data; set aside. Report: {}",
                 ModInfo.MOD_ID,
@@ -215,16 +215,38 @@ final class DropService {
         return false;
     }
 
+    /** No incident holds what was taken out of the data, so the log does. */
+    static void lost(GameJoin join, List<RescueResult.SetAside> asides, Search search) {
+        for (RescueResult.SetAside aside : asides) {
+            Unit unit = aside.unit();
+            LOGGER.error("[{}] lost {} of {}: {}", ModInfo.MOD_ID, unit.id(), join.name(), Snbt.write(unit.payload()));
+            boolean inPart = search.drops().stream().anyMatch(drop -> drop.inPart() && drop.aside() == aside);
+            RestoreService.missing(
+                    join, unit, inPart, "the game lost it again, and it could not be set aside (see the server log)");
+        }
+    }
+
     /**
      * Takes what the game kept of each stack out of its slot, once the incident that holds the
      * whole stack is written.
      */
-    static void clearSlots(GameJoin join, Search search, Path folder) {
+    static void clearSlots(GameJoin join, Search search, Incident incident, Path folder) {
         for (SilentDrops.Drop drop : search.drops()) {
             if (!drop.inPart()) {
                 continue;
             }
             Unit unit = drop.aside().unit();
+            if (incident.entries().stream()
+                    .anyMatch(entry -> entry.tooLarge() && entry.id().equals(unit.id()))) {
+                LOGGER.warn(
+                        "[{}] {} of {} is too large to be restored from {}, so what the game kept of it stays in its"
+                                + " slot; the whole stack is only in original/",
+                        ModInfo.MOD_ID,
+                        unit.id(),
+                        join.name(),
+                        folder);
+                continue;
+            }
             try {
                 search.player().clearSlot(unit);
             } catch (RuntimeException | LinkageError e) {

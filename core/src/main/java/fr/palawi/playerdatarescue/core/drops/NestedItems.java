@@ -9,8 +9,8 @@ import java.util.Set;
 
 /** The items a saved stack holds in its components (1.20.5 and later), at any depth. */
 final class NestedItems {
-    /** {@code count} is left out of a single item on 26.3 (ItemStackTemplate), so an id alone is a stack too. */
-    private static final Set<String> STACK_KEYS = Set.of("id", "count", "components");
+    /** {@code count} is left out of a single item on 26.3 (ItemStackTemplate), so an id alone is a stack too. A mod may write the slot into the stack. */
+    private static final Set<String> STACK_KEYS = Set.of("id", "count", "components", "Slot", "slot");
     /**
      * Components that hold no stack: the first ones are raw data the game keeps as it is, the
      * others hold effects, whose saved form can be an id alone.

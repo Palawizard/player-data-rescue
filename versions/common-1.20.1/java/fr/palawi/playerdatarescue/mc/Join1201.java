@@ -142,10 +142,10 @@ public final class Join1201 implements GameJoin {
     }
 
     @Override
-    public boolean dropAtFeet(NbtCompound stack, Optional<Integer> dataVersion) {
+    public DropAtFeet dropAtFeet(NbtCompound stack, Optional<Integer> dataVersion) {
         ServerPlayer player = server.getPlayerList().getPlayer(id());
         if (player == null) {
-            return false;
+            return DropAtFeet.UNREAD;
         }
         ItemStack item;
         try {
@@ -160,15 +160,14 @@ public final class Join1201 implements GameJoin {
             item = ItemStack.of((CompoundTag) tag);
         } catch (RuntimeException e) {
             LOGGER.error("[{}] the game failed to read a restored stack", ModInfo.MOD_ID, e);
-            return false;
+            return DropAtFeet.UNREAD;
         }
         if (item.isEmpty()) {
-            return false;
+            return DropAtFeet.UNREAD;
         }
         ItemEntity entity = new ItemEntity(player.level(), player.getX(), player.getY(), player.getZ(), item);
         entity.setNoPickUpDelay();
-        player.level().addFreshEntity(entity);
-        return true;
+        return player.level().addFreshEntity(entity) ? DropAtFeet.DROPPED : DropAtFeet.REFUSED;
     }
 
     @Override

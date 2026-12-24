@@ -79,4 +79,27 @@ class NestedItemsTest {
                         "minecraft:bees",
                         list(new NbtCompound().put("entity_data", bee)))));
     }
+
+    @Test
+    void aBagThatWritesTheSlotIntoEachStackIsCounted() {
+        NbtCompound slotted = stack("minecraft:diamond", 3).put("Slot", NbtValue.ofByte((byte) 4));
+
+        assertEquals(
+                Map.of("minecraft:diamond", 3),
+                NestedItems.counts(with(stack("bags:backpack", 1), "bags:content", list(slotted))));
+    }
+
+    @Test
+    void aLostAttributeModifierIsNotAnItem() {
+        NbtCompound modifier = new NbtCompound()
+                .put("type", NbtValue.ofString("minecraft:armor"))
+                .put("id", NbtValue.ofString("gone:bonus"))
+                .put("amount", NbtValue.ofInt(1));
+
+        assertEquals(
+                Set.of(),
+                NestedItems.lost(
+                        with(stack("minecraft:diamond_sword", 1), "minecraft:attribute_modifiers", list(modifier)),
+                        stack("minecraft:diamond_sword", 1)));
+    }
 }

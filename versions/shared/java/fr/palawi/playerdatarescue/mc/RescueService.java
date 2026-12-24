@@ -213,6 +213,7 @@ public final class RescueService {
                     folder,
                     e);
             RestoreService.unrecorded(join, result);
+            DropService.lost(join, result.aside(), dropped);
             incident = null;
         }
         String shown = shown(join, folder);
@@ -231,7 +232,7 @@ public final class RescueService {
             return false;
         }
         if (incident != null) {
-            DropService.clearSlots(join, dropped, folder);
+            DropService.clearSlots(join, dropped, incident, folder);
         }
         saveAndPrune(join, store);
         if (incident != null) {

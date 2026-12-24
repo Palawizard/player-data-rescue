@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.incident.EntryStatus;
 import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
@@ -36,6 +37,37 @@ class RestoreJoinTest {
     void rescueSlot17() throws Exception {
         bench = new RestoreBench(world);
         incident = bench.rescueSlot17();
+    }
+
+    private static RestoreJoin.Missing missing(Unit unit, String why) {
+        return new RestoreJoin.Missing(unit, false, why);
+    }
+
+    private static RestorePending.Loose loose(String id) {
+        return new RestorePending.Loose(new NbtCompound().put("id", NbtValue.ofString(id)), Optional.of(3465));
+    }
+
+    private static NbtCompound brick(int slot) {
+        return new NbtCompound()
+                .put("Slot", NbtValue.ofByte((byte) slot))
+                .put("id", NbtValue.ofString("minecraft:brick"));
+    }
+
+    /** A record of a restore that put {@code placed} into the data and has {@code drops} left. */
+    private void pending(List<Placed> placed, RestorePending.Loose... drops) throws Exception {
+        RestoreQueue.Item entry = new RestoreQueue.Item(incident, "inv.17");
+        new RestorePending(
+                        "20261124-130000",
+                        "sha",
+                        List.of(new RestorePending.Item(entry, placed, List.of(drops))),
+                        List.of())
+                .write(bench.root, PLAYER);
+    }
+
+    private List<RestorePending.Loose> carry() throws Exception {
+        return RestorePending.read(bench.root, PLAYER)
+                .map(RestorePending::carry)
+                .orElse(List.of());
     }
 
     @Test
@@ -81,7 +113,7 @@ class RestoreJoinTest {
         bench.beforeRead();
         NbtCompound placed = bench.restoredStacks().get(0);
 
-        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(placed)));
+        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(RestoreBench.stackUnit(placed))));
 
         assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
         assertTrue(bench.entry(incident).statusReason().orElseThrow().contains("20261125-090000"));
@@ -96,7 +128,10 @@ class RestoreJoinTest {
         bench.beforeRead();
         NbtTag inventory = NbtIo.read(bench.playerFile).get("Inventory");
 
-        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.MINIMAL_PROFILE, List.of(inventory)));
+        bench.end(RestoreJoin.End.rescued(
+                "20261125-090000",
+                Outcome.MINIMAL_PROFILE,
+                List.of(RestoreBench.unit("section.Inventory", inventory))));
 
         assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
     }
@@ -113,7 +148,7 @@ class RestoreJoinTest {
         Restorer.queue(bench.root, PLAYER, incident, "all");
         bench.beforeRead();
 
-        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(stone)));
+        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(RestoreBench.stackUnit(stone))));
 
         assertEquals(EntryStatus.RESTORED, bench.status(incident));
     }
@@ -132,7 +167,8 @@ class RestoreJoinTest {
                 .findFirst()
                 .orElseThrow();
 
-        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(secondStack)));
+        bench.end(RestoreJoin.End.rescued(
+                "20261125-090000", Outcome.RESCUED, List.of(RestoreBench.stackUnit(secondStack))));
 
         assertEquals(EntryStatus.RESTORED, bench.status(incident));
         assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(second));
@@ -221,7 +257,8 @@ class RestoreJoinTest {
         bench.beforeRead();
         NbtCompound placed = bench.restoredStacks().get(0);
 
-        bench.end(RestoreJoin.End.joined().losing(List.of(placed), "the disk is full"));
+        bench.end(
+                RestoreJoin.End.joined().missing(List.of(missing(RestoreBench.stackUnit(placed), "the disk is full"))));
 
         assertEquals(EntryStatus.RESTORE_FAILED, bench.status(incident));
         assertEquals("the disk is full", bench.entry(incident).statusReason().orElseThrow());
@@ -247,7 +284,7 @@ class RestoreJoinTest {
         bench.beforeRead();
         NbtCompound placed = bench.restoredStacks().get(0);
 
-        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(placed))
+        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(RestoreBench.stackUnit(placed)))
                 .unknown("not checked"));
 
         assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
@@ -311,5 +348,127 @@ class RestoreJoinTest {
         assertEquals(1, bench.incidents());
         assertFalse(Files.exists(RestoreQueue.file(bench.root, PLAYER)));
         assertFalse(Files.exists(RestorePending.file(bench.root, PLAYER)));
+    }
+
+    @Test
+    void anEntryOfWhichOnlyAPartIsLostIsNotRestorableTwice() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3)), new Placed("inv.4", brick(4))));
+
+        bench.end(RestoreJoin.End.joined()
+                .missing(List.of(missing(RestoreBench.stackUnit(brick(4)), "the disk is full"))));
+
+        assertEquals(EntryStatus.RESTORED, bench.status(incident));
+        assertEquals(1, bench.restored);
+        assertEquals(
+                "part of it is missing: the disk is full",
+                bench.entry(incident).statusReason().orElseThrow());
+        assertTrue(Restorer.queue(bench.root, PLAYER, incident, "all").queued().isEmpty());
+    }
+
+    @Test
+    void aContainerThatStayedWithoutOneOfItsItemsIsNotRestorableTwice() throws Exception {
+        Restorer.queue(bench.root, PLAYER, incident, "all");
+        bench.beforeRead();
+        Unit placed = RestoreBench.stackUnit(bench.restoredStacks().get(0));
+
+        bench.end(RestoreJoin.End.joined().missing(List.of(new RestoreJoin.Missing(placed, true, "the disk is full"))));
+
+        assertEquals(EntryStatus.RESTORED, bench.status(incident));
+        assertTrue(Restorer.queue(bench.root, PLAYER, incident, "all").queued().isEmpty());
+    }
+
+    @Test
+    void whatIsMissingAddsUp() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3)), new Placed("inv.4", brick(4))));
+
+        bench.end(RestoreJoin.End.joined()
+                .missing(List.of(missing(RestoreBench.stackUnit(brick(3)), "not checked")))
+                .missing(List.of(missing(RestoreBench.stackUnit(brick(4)), "the disk is full"))));
+
+        assertEquals(EntryStatus.RESTORE_FAILED, bench.status(incident));
+        assertEquals(
+                "not checked; the disk is full",
+                bench.entry(incident).statusReason().orElseThrow());
+    }
+
+    @Test
+    void aLostEntryDoesNotDropItsOtherStacks() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3))), loose("minecraft:stone"));
+
+        List<NbtCompound> drops = bench.end(RestoreJoin.End.joined()
+                .missing(List.of(missing(RestoreBench.stackUnit(brick(3)), "the disk is full"))));
+
+        assertEquals(List.of(), drops);
+        assertEquals(List.of(), carry());
+        assertEquals(EntryStatus.RESTORE_FAILED, bench.status(incident));
+    }
+
+    @Test
+    void anEntryIsRecognizedByItsSlotWhenTheGameUpdatedTheStack() throws Exception {
+        pending(List.of(new Placed("inv.103", brick(103))));
+        NbtCompound updated = new NbtCompound()
+                .put("id", NbtValue.ofString("minecraft:brick"))
+                .put("count", NbtValue.ofInt(1));
+
+        bench.end(RestoreJoin.End.rescued(
+                "20261125-090000", Outcome.RESCUED, List.of(RestoreBench.unit("equip.head", updated))));
+
+        assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
+    }
+
+    @Test
+    void anEntryTheIncidentHoldsStaysThereWhenAnotherIsLost() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3))));
+
+        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(RestoreBench.stackUnit(brick(3))))
+                .missing(List.of(missing(RestoreBench.stackUnit(brick(4)), "the disk is full"))));
+
+        assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
+        assertEquals(
+                "it was set aside again in incident 20261125-090000",
+                bench.entry(incident).statusReason().orElseThrow());
+    }
+
+    @Test
+    void anEntryOfWhichTheGameReadsOneStackStaysRestoredAndKeepsTheOther() throws Exception {
+        for (List<Placed> placed : List.of(List.<Placed>of(), List.of(new Placed("inv.3", brick(3))))) {
+            pending(placed, loose("minecraft:brick"), loose("removed:x"));
+            RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(bench.root, PLAYER, RestoreJoin.End.joined());
+
+            int restored = RestoreJoin.delivered(
+                    bench.root, PLAYER, delivery, List.of(delivery.drops().get(1)));
+
+            assertEquals(1, restored);
+            assertEquals(EntryStatus.RESTORED, bench.status(incident));
+            assertEquals(List.of(loose("removed:x")), carry());
+        }
+    }
+
+    @Test
+    void anEntryPartlyInTheDataStaysRestoredWhenTheGameReadsNoneOfItsDrops() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3))), loose("removed:x"));
+        RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(bench.root, PLAYER, RestoreJoin.End.joined());
+
+        assertEquals(1, RestoreJoin.delivered(bench.root, PLAYER, delivery, delivery.drops()));
+
+        assertEquals(EntryStatus.RESTORED, bench.status(incident));
+        assertEquals(List.of(loose("removed:x")), carry());
+    }
+
+    @Test
+    void aRecordWithoutUnitIdsIsMatchedByItsTags() throws Exception {
+        pending(List.of(new Placed(Optional.empty(), brick(3))));
+        assertEquals(
+                List.of(new Placed(Optional.empty(), brick(3))),
+                RestorePending.read(bench.root, PLAYER)
+                        .orElseThrow()
+                        .items()
+                        .get(0)
+                        .placed());
+
+        bench.end(
+                RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(RestoreBench.stackUnit(brick(3)))));
+
+        assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
     }
 }

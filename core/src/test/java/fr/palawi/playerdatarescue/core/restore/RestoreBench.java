@@ -4,6 +4,7 @@ import fr.palawi.playerdatarescue.core.Fixtures;
 import fr.palawi.playerdatarescue.core.attribution.Confidence;
 import fr.palawi.playerdatarescue.core.attribution.Suspect;
 import fr.palawi.playerdatarescue.core.data.PlayerData;
+import fr.palawi.playerdatarescue.core.data.Section;
 import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.incident.EntryStatus;
 import fr.palawi.playerdatarescue.core.incident.Incident;
@@ -183,5 +184,15 @@ final class RestoreBench {
 
     long incidents() throws IOException {
         return IncidentFiles.incidents(root, PLAYER).size();
+    }
+
+    /** A unit of the data the game loaded. */
+    static Unit unit(String id, NbtTag payload) {
+        return new Unit(id, Section.INVENTORY, Optional.empty(), Optional.empty(), payload);
+    }
+
+    /** The unit of an inventory stack. */
+    static Unit stackUnit(NbtCompound stack) {
+        return unit("inv." + (stack.number("Slot").orElseThrow().intValue() & 0xff), stack);
     }
 }

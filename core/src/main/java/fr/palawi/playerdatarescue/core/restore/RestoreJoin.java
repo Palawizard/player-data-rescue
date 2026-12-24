@@ -1,6 +1,7 @@
 package fr.palawi.playerdatarescue.core.restore;
 
 import fr.palawi.playerdatarescue.core.attribution.Suspect;
+import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.incident.EntryStatus;
 import fr.palawi.playerdatarescue.core.incident.IncidentFiles;
 import fr.palawi.playerdatarescue.core.incident.IncidentRecorder;
@@ -9,8 +10,6 @@ import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.incident.QuarantineEntry;
 import fr.palawi.playerdatarescue.core.incident.Trigger;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
-import fr.palawi.playerdatarescue.core.nbt.NbtList;
-import fr.palawi.playerdatarescue.core.nbt.NbtTag;
 import fr.palawi.playerdatarescue.core.nbt.Snbt;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -24,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * The join side of a restore (SPEC.md section 7.1, ADR-PDR-013). Before the game reads the data,
@@ -53,43 +53,64 @@ public final class RestoreJoin {
     }
 
     /**
+     * Something the game loaded from the data that is neither in the world nor in the incident of
+     * the join.
+     *
+     * @param inPart true when the rest of it is in the world
+     */
+    public record Missing(Unit unit, boolean inPart, String why) {}
+
+    /**
      * How the join ended.
      *
      * @param placed true when the player is in the world
      * @param incident the incident of this join; null when it made none
      * @param everything true when that incident holds the data of every entry
-     * @param setAside the payloads that incident holds
-     * @param unknown true when nothing says which of the other entries are in the world
-     * @param lost payloads that are neither in the world nor in the incident
-     * @param reason why the entries that are lost, unknown or not placed failed
+     * @param setAside what that incident holds
+     * @param missing what nothing holds any more
+     * @param failure why the player is not in the world, or why nothing says which of the entries
+     *     outside the incident are in the world; null when both are known
      */
     public record End(
             boolean placed,
             String incident,
             boolean everything,
-            List<NbtTag> setAside,
-            boolean unknown,
-            List<NbtTag> lost,
-            String reason) {
+            List<Unit> setAside,
+            List<Missing> missing,
+            String failure) {
         public static End joined() {
-            return new End(true, null, false, List.of(), false, List.of(), null);
+            return new End(true, null, false, List.of(), List.of(), null);
         }
 
-        public static End rescued(String incident, Outcome outcome, List<NbtTag> setAside) {
-            return new End(true, incident, outcome != Outcome.RESCUED, List.copyOf(setAside), false, List.of(), null);
+        public static End rescued(String incident, Outcome outcome, List<Unit> setAside) {
+            return new End(true, incident, outcome != Outcome.RESCUED, List.copyOf(setAside), List.of(), null);
         }
 
         /** The player did not get in, and the data was put back as it was before the restore. */
         public static End notPlaced(String why) {
-            return new End(false, null, false, List.of(), false, List.of(), why);
+            return new End(false, null, false, List.of(), List.of(), why);
         }
 
-        public End losing(List<NbtTag> payloads, String why) {
-            return new End(placed, incident, everything, setAside, unknown, List.copyOf(payloads), why);
+        /** Adds to what is already missing. */
+        public End missing(List<Missing> more) {
+            List<Missing> all = new ArrayList<>(missing);
+            all.addAll(more);
+            return new End(placed, incident, everything, setAside, List.copyOf(all), failure);
         }
 
         public End unknown(String why) {
-            return new End(placed, incident, everything, setAside, true, lost, why);
+            return new End(placed, incident, everything, setAside, missing, why);
+        }
+
+        private boolean setAside(RestorePending.Item item) {
+            return incident != null
+                    && (everything
+                            || item.placed().stream()
+                                    .anyMatch(tag -> setAside.stream().anyMatch(tag::isIn)));
+        }
+
+        private Optional<Missing> missing(Placed tag) {
+            return missing.stream().filter(one -> tag.isIn(one.unit())).findFirst();
         }
     }
 
@@ -215,8 +236,10 @@ public final class RestoreJoin {
      *   <li>In the world after something was set aside: an entry whose tags were, or every entry
      *       when the player did not join with the salvaged data, is {@code set_aside_again}, since
      *       the incident of this join now holds it; the others are restored.
-     *   <li>In the world, but an entry is lost, or nothing says where it is: {@code
+     *   <li>In the world, but nothing of an entry is, or nothing says where it is: {@code
      *       restore_failed}, since only its own incident is sure to hold it.
+     *   <li>In the world without a part of an entry: {@code restored}, with a reason that names what
+     *       is missing. Restoring it again would give the other part twice.
      *   <li>Not in the world: the caller has put the data back as it was, so every entry is {@code
      *       restore_failed} and can be queued again.
      * </ul>
@@ -232,7 +255,7 @@ public final class RestoreJoin {
         RestorePending p = pending.get();
         if (!end.placed()) {
             for (RestorePending.Item item : p.items()) {
-                Restorer.mark(root, player, item.entry(), EntryStatus.RESTORE_FAILED, end.reason());
+                Restorer.mark(root, player, item.entry(), EntryStatus.RESTORE_FAILED, end.failure());
             }
             if (!p.items().isEmpty()) {
                 keptInTheData(
@@ -247,23 +270,36 @@ public final class RestoreJoin {
         int again = 0;
         for (RestorePending.Item item : p.items()) {
             boolean inData = !item.placed().isEmpty();
-            boolean aside = inData && end.incident() != null && (end.everything() || holds(end.setAside(), item));
-            if (inData && !aside && (end.unknown() || holds(end.lost(), item))) {
-                // The whole entry can be queued again, so its stacks with no free slot do not drop now.
-                Restorer.mark(root, player, item.entry(), EntryStatus.RESTORE_FAILED, end.reason());
-                continue;
+            boolean aside = inData && end.setAside(item);
+            List<Missing> missing = item.placed().stream()
+                    .flatMap(tag -> end.missing(tag).stream())
+                    .toList();
+            if (inData && !aside) {
+                String failure = end.failure();
+                if (failure == null
+                        && missing.size() == item.placed().size()
+                        && missing.stream().noneMatch(Missing::inPart)) {
+                    failure = reasons(missing);
+                }
+                if (failure != null) {
+                    // The whole entry can be queued again, so its stacks with no free slot do not drop now.
+                    Restorer.mark(root, player, item.entry(), EntryStatus.RESTORE_FAILED, failure);
+                    continue;
+                }
             }
             item.drops().forEach(loose -> drops.add(new Drop(inData ? null : item.entry(), loose)));
+            String partly = missing.isEmpty() ? null : "part of it is missing: " + reasons(missing);
             if (aside) {
+                String reason = "it was set aside again in incident " + end.incident();
                 Restorer.mark(
                         root,
                         player,
                         item.entry(),
                         EntryStatus.SET_ASIDE_AGAIN,
-                        "it was set aside again in incident " + end.incident());
+                        partly == null ? reason : reason + ", and " + partly);
                 again++;
             } else {
-                Restorer.mark(root, player, item.entry(), EntryStatus.RESTORED, null);
+                Restorer.mark(root, player, item.entry(), EntryStatus.RESTORED, partly);
                 restored++;
             }
         }
@@ -327,27 +363,8 @@ public final class RestoreJoin {
         IncidentFiles.setStatus(folder, statuses, reasons);
     }
 
-    /** True when {@code payloads} holds one of the tags this entry put into the data. */
-    private static boolean holds(List<NbtTag> payloads, RestorePending.Item item) {
-        for (NbtTag placed : item.placed()) {
-            for (NbtTag payload : payloads) {
-                if (payload.equals(placed) || holds(payload, placed)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /** A whole section set aside holds the tag as one of its elements or values. */
-    private static boolean holds(NbtTag section, NbtTag tag) {
-        if (section instanceof NbtList list) {
-            return list.elements().contains(tag);
-        }
-        if (section instanceof NbtCompound compound) {
-            return compound.entries().containsValue(tag);
-        }
-        return false;
+    private static String reasons(List<Missing> missing) {
+        return missing.stream().map(Missing::why).distinct().collect(Collectors.joining("; "));
     }
 
     private static Optional<IncidentFiles.Entry> entry(Path root, UUID player, RestoreQueue.Item item)

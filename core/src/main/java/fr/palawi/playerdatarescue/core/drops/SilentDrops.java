@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * The units of a player's data that the game dropped while loading it, without failing the join
@@ -153,8 +154,8 @@ public final class SilentDrops {
             return;
         }
         if (savedIds == null) {
-            savedIds = new LinkedHashSet<>();
-            PlayerData.of(probe.saved()).units().forEach(saved -> savedIds.add(saved.id()));
+            savedIds =
+                    PlayerData.of(probe.saved()).units().stream().map(Unit::id).collect(Collectors.toSet());
         }
         if (savedIds.contains(unit.id())) {
             writtenBack.add(unit.id());

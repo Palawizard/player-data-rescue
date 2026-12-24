@@ -1,6 +1,7 @@
 package fr.palawi.playerdatarescue.mc;
 
 import fr.palawi.playerdatarescue.core.ModInfo;
+import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.incident.Incident;
 import fr.palawi.playerdatarescue.core.incident.IncidentFiles;
 import fr.palawi.playerdatarescue.core.incident.IncidentRecorder;
@@ -8,7 +9,6 @@ import fr.palawi.playerdatarescue.core.incident.IncidentStore;
 import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.io.AtomicFiles;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
-import fr.palawi.playerdatarescue.core.nbt.NbtTag;
 import fr.palawi.playerdatarescue.core.nbt.Snbt;
 import fr.palawi.playerdatarescue.core.rescue.RescueResult;
 import fr.palawi.playerdatarescue.core.restore.RestoreJoin;
@@ -54,9 +54,8 @@ public final class RestoreService {
         final DataSource written;
         RescueResult rescue;
         Path incident;
-        List<NbtTag> lost = List.of();
-        String reason;
-        boolean unknown;
+        final List<RestoreJoin.Missing> missing = new ArrayList<>();
+        String unknown;
 
         Active(DataSource written) {
             this.written = written;
@@ -171,11 +170,9 @@ public final class RestoreService {
                 : RestoreJoin.End.rescued(
                         active.incident.getFileName().toString(),
                         rescue.outcome(),
-                        rescue.aside().stream().map(a -> a.unit().payload()).toList());
-        if (!active.lost.isEmpty()) {
-            end = end.losing(active.lost, active.reason);
-        }
-        return active.unknown ? end.unknown(active.reason) : end;
+                        rescue.aside().stream().map(RescueResult.SetAside::unit).toList());
+        end = end.missing(active.missing);
+        return active.unknown == null ? end : end.unknown(active.unknown);
     }
 
     /** The rescue of this join ran; where the join ends is decided once the rescue returns. */
@@ -187,26 +184,26 @@ public final class RestoreService {
         }
     }
 
-    /** The report of this join's rescue could not be written, so no restore can read that incident. */
+    /**
+     * The report of this join's rescue could not be written, so no restore can read that incident.
+     * {@link #missing} takes what it would have held.
+     */
     static void unrecorded(GameJoin join, RescueResult result) {
-        String reason = "it was set aside again, but that report could not be written (see the server log)";
         Active active = ACTIVE.get(join.id());
         if (active == null) {
             return;
         }
         active.incident = null;
-        lost(join, result.aside().stream().map(a -> a.unit().payload()).toList(), reason);
         if (result.outcome() != Outcome.RESCUED) {
-            unknown(join, reason);
+            unknown(join, "it was set aside again, but that report could not be written (see the server log)");
         }
     }
 
-    /** These payloads of the data are neither in the world nor in an incident of this join. */
-    static void lost(GameJoin join, List<NbtTag> payloads, String reason) {
+    /** This unit of the data, or a part of it, is neither in the world nor in an incident of this join. */
+    static void missing(GameJoin join, Unit unit, boolean inPart, String reason) {
         Active active = ACTIVE.get(join.id());
         if (active != null) {
-            active.lost = payloads;
-            active.reason = reason;
+            active.missing.add(new RestoreJoin.Missing(unit, inPart, reason));
         }
     }
 
@@ -214,8 +211,7 @@ public final class RestoreService {
     static void unknown(GameJoin join, String reason) {
         Active active = ACTIVE.get(join.id());
         if (active != null) {
-            active.unknown = true;
-            active.reason = reason;
+            active.unknown = reason;
         }
     }
 
@@ -278,25 +274,36 @@ public final class RestoreService {
         }
     }
 
-    /** Returns the stacks the game could not read. */
+    /** Returns the stacks the game could not read; a refused one is not kept, since another mod may have taken it. */
     private static List<RestoreJoin.Drop> dropAtFeet(GameJoin join, List<RestoreJoin.Drop> drops) {
         List<RestoreJoin.Drop> unread = new ArrayList<>();
+        int dropped = 0;
         for (RestoreJoin.Drop drop : drops) {
-            if (!join.dropAtFeet(drop.loose().stack(), drop.loose().dataVersion())) {
-                unread.add(drop);
-                LOGGER.error(
-                        "[{}] the game could not read a restored stack of {}, so it was not dropped and is kept: {}",
-                        ModInfo.MOD_ID,
-                        join.name(),
-                        Snbt.write(drop.loose().stack()));
+            switch (join.dropAtFeet(drop.loose().stack(), drop.loose().dataVersion())) {
+                case DROPPED -> dropped++;
+                case UNREAD -> {
+                    unread.add(drop);
+                    LOGGER.error(
+                            "[{}] the game could not read a restored stack of {}, so it was not dropped and is kept: {}",
+                            ModInfo.MOD_ID,
+                            join.name(),
+                            Snbt.write(drop.loose().stack()));
+                }
+                case REFUSED ->
+                    LOGGER.warn(
+                            "[{}] a restored stack of {} had no free slot, and another mod stopped or replaced its drop;"
+                                    + " check that the player got it: {}",
+                            ModInfo.MOD_ID,
+                            join.name(),
+                            Snbt.write(drop.loose().stack()));
             }
         }
-        if (unread.size() < drops.size()) {
+        if (dropped > 0) {
             LOGGER.warn(
                     "[{}] {} had no free slot for {} restored stack(s); dropped at their feet",
                     ModInfo.MOD_ID,
                     join.name(),
-                    drops.size() - unread.size());
+                    dropped);
         }
         return unread;
     }

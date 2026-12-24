@@ -28,7 +28,7 @@ public record RestorePending(String backup, String originalSha, List<Item> items
     public static final String FILE_NAME = "restore-pending.dat";
 
     /** One entry in the data: the tags it put there, and its stacks with no free slot. */
-    public record Item(RestoreQueue.Item entry, List<NbtTag> placed, List<Loose> drops) {}
+    public record Item(RestoreQueue.Item entry, List<Placed> placed, List<Loose> drops) {}
 
     /** A stack that is not in the data, so the game's data fixes never see it. */
     public record Loose(NbtCompound stack, Optional<Integer> dataVersion) {}
@@ -53,9 +53,10 @@ public record RestorePending(String backup, String originalSha, List<Item> items
         List<Item> items = new ArrayList<>();
         for (NbtTag element : list(tag, "items")) {
             NbtCompound item = (NbtCompound) element;
-            List<NbtTag> placed = new ArrayList<>();
+            List<Placed> placed = new ArrayList<>();
             for (NbtTag wrapped : list(item, "placed")) {
-                placed.add(((NbtCompound) wrapped).get("tag"));
+                NbtCompound one = (NbtCompound) wrapped;
+                placed.add(new Placed(one.string("unit"), one.get("tag")));
             }
             items.add(new Item(
                     new RestoreQueue.Item(text(item, "incident"), text(item, "entry")), placed, loose(item, "drops")));
@@ -79,8 +80,10 @@ public record RestorePending(String backup, String originalSha, List<Item> items
             entry.put("incident", NbtValue.ofString(item.entry().incident()));
             entry.put("entry", NbtValue.ofString(item.entry().entry()));
             NbtList placed = new NbtList(NbtTag.COMPOUND);
-            for (NbtTag t : item.placed()) {
-                placed.add(new NbtCompound().put("tag", t.copy()));
+            for (Placed one : item.placed()) {
+                NbtCompound wrapped = new NbtCompound().put("tag", one.tag().copy());
+                one.unitId().ifPresent(id -> wrapped.put("unit", NbtValue.ofString(id)));
+                placed.add(wrapped);
             }
             entry.put("placed", placed);
             entry.put("drops", looseList(item.drops()));

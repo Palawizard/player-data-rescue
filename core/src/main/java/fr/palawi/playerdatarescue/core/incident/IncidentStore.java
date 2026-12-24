@@ -95,12 +95,13 @@ public final class IncidentStore {
         return Optional.of(name);
     }
 
+    /** {@code report.json} comes last: with it, the commands list the incident and restore from it. */
     public static void writeReports(Path incident, Incident content) throws IOException {
         AtomicFiles.write(
                 incident.resolve("quarantine.json"),
                 Reports.quarantineJson(content).getBytes(StandardCharsets.UTF_8));
-        AtomicFiles.write(incident.resolve("report.json"), Reports.json(content).getBytes(StandardCharsets.UTF_8));
         AtomicFiles.write(incident.resolve("report.txt"), Reports.text(content).getBytes(StandardCharsets.UTF_8));
+        AtomicFiles.write(incident.resolve("report.json"), Reports.json(content).getBytes(StandardCharsets.UTF_8));
     }
 
     /**
