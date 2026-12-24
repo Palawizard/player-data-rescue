@@ -3,6 +3,7 @@ package fr.palawi.playerdatarescue.mc;
 import com.mojang.serialization.DataResult;
 import fr.palawi.playerdatarescue.core.ModInfo;
 import fr.palawi.playerdatarescue.core.data.Section;
+import fr.palawi.playerdatarescue.core.data.Slots;
 import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import java.util.ArrayList;
@@ -190,13 +191,8 @@ public final class OddLoads {
             return unit.section() == Section.ENDER_CHEST ? player.getEnderChestInventory() : player.getInventory();
         }
 
-        /** The index in the container: armor is saved from 100 and the offhand as 150. */
         private static int index(Unit unit) {
-            int slot = Integer.parseInt(unit.slot().orElseThrow());
-            if (slot == 150) {
-                return 40;
-            }
-            return slot >= 100 ? slot - 100 + 36 : slot;
+            return Slots.containerIndex(Integer.parseInt(unit.slot().orElseThrow()));
         }
     }
 }

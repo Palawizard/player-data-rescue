@@ -5,6 +5,7 @@ import fr.palawi.playerdatarescue.core.attribution.Confidence;
 import fr.palawi.playerdatarescue.core.attribution.Suspect;
 import fr.palawi.playerdatarescue.core.data.PlayerData;
 import fr.palawi.playerdatarescue.core.data.Section;
+import fr.palawi.playerdatarescue.core.data.Slots;
 import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.incident.EntryStatus;
 import fr.palawi.playerdatarescue.core.incident.Incident;
@@ -150,7 +151,7 @@ final class RestoreBench {
     void fillInventory() throws IOException {
         NbtCompound data = NbtIo.read(playerFile);
         NbtList inventory = new NbtList(NbtTag.COMPOUND);
-        for (int slot = 0; slot < RestoreMerge.INVENTORY_SLOTS; slot++) {
+        for (int slot = 0; slot < Slots.INVENTORY; slot++) {
             inventory.add(new NbtCompound()
                     .put("Slot", NbtValue.ofByte((byte) slot))
                     .put("id", NbtValue.ofString("minecraft:stone"))

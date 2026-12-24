@@ -2,6 +2,7 @@ package fr.palawi.playerdatarescue.mc;
 
 import fr.palawi.playerdatarescue.core.ModInfo;
 import fr.palawi.playerdatarescue.core.data.Section;
+import fr.palawi.playerdatarescue.core.data.Slots;
 import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import java.util.ArrayList;
@@ -65,20 +66,12 @@ public final class OddLoads {
     /** The data fills a slot that is empty: the game says nothing when it drops a stack on 1.20.1. */
     private static boolean emptySlot(ListTag stacks, Container container) {
         for (int i = 0; i < stacks.size(); i++) {
-            int index = index(stacks.getCompound(i).getByte("Slot") & 0xff);
+            int index = Slots.containerIndex(stacks.getCompound(i).getByte("Slot") & 0xff);
             if (index < container.getContainerSize() && container.getItem(index).isEmpty()) {
                 return true;
             }
         }
         return false;
-    }
-
-    /** The index in the container: armor is saved from 100 and the offhand as 150. */
-    private static int index(int slot) {
-        if (slot == 150) {
-            return 40;
-        }
-        return slot >= 100 ? slot - 100 + 36 : slot;
     }
 
     private static boolean unknownVehicle(CompoundTag tag) {
@@ -197,7 +190,7 @@ public final class OddLoads {
         }
 
         private static int index(Unit unit) {
-            return OddLoads.index(Integer.parseInt(unit.slot().orElseThrow()));
+            return Slots.containerIndex(Integer.parseInt(unit.slot().orElseThrow()));
         }
     }
 }

@@ -4,6 +4,7 @@ import fr.palawi.playerdatarescue.core.attribution.Attribution;
 import fr.palawi.playerdatarescue.core.attribution.ModResolver;
 import fr.palawi.playerdatarescue.core.attribution.Suspect;
 import fr.palawi.playerdatarescue.core.data.PlayerData;
+import fr.palawi.playerdatarescue.core.data.Slots;
 import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.rescue.RescueResult;
@@ -173,18 +174,14 @@ public final class SilentDrops {
         return new RescueResult.SetAside(unit, failure, suspects, dataVersion);
     }
 
-    /** Slots the game itself loads; a mod that adds others loads them its own way. */
     private static boolean vanillaSlot(Unit unit) {
         if (unit.slot().isEmpty()) {
             return false;
         }
         return switch (unit.section()) {
             case EQUIPMENT -> true;
-            case ENDER_CHEST -> Integer.parseInt(unit.slot().get()) < 27;
-            default -> {
-                int slot = Integer.parseInt(unit.slot().get());
-                yield slot < 36 || (slot >= 100 && slot < 104) || slot == 150;
-            }
+            case ENDER_CHEST -> Integer.parseInt(unit.slot().get()) < Slots.ENDER_CHEST;
+            default -> Slots.inInventory(Integer.parseInt(unit.slot().get()));
         };
     }
 

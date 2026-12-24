@@ -2,6 +2,7 @@ package fr.palawi.playerdatarescue.core.restore;
 
 import fr.palawi.playerdatarescue.core.data.PlayerData;
 import fr.palawi.playerdatarescue.core.data.Section;
+import fr.palawi.playerdatarescue.core.data.Slots;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.nbt.NbtList;
 import fr.palawi.playerdatarescue.core.nbt.NbtTag;
@@ -31,10 +32,6 @@ import java.util.TreeSet;
  * </ul>
  */
 public final class RestoreMerge {
-    /** Main inventory slots; armour and offhand slots are only used when they are the stack's own slot. */
-    static final int INVENTORY_SLOTS = 36;
-
-    static final int ENDER_SLOTS = 27;
     private static final String INVENTORY = "Inventory";
     private static final String ENDER_ITEMS = "EnderItems";
     private static final String EQUIPMENT = "equipment";
@@ -233,7 +230,7 @@ public final class RestoreMerge {
         }
         List<String> claims = new ArrayList<>();
         if (EFFECT_KEYS.contains(key)) {
-            elements.forEach(e -> claims.add(effectClaim(effectId(e))));
+            elements.forEach(e -> claims.add(effectClaim(PlayerData.effectName(e))));
         } else if (PlayerData.ATTACHMENT_CONTAINERS.contains(key) && payload instanceof NbtCompound attachments) {
             attachments.keys().forEach(k -> claims.add(keyClaim(key, k)));
         } else if (!itemsOrEffects && !PlayerData.ATTACHMENT_CONTAINERS.contains(key)) {
@@ -261,7 +258,7 @@ public final class RestoreMerge {
         }
         NbtList list = list(containerKey);
         Set<Integer> taken = takenSlots(list);
-        int size = containerKey.equals(INVENTORY) ? INVENTORY_SLOTS : ENDER_SLOTS;
+        int size = containerKey.equals(INVENTORY) ? Slots.INVENTORY : Slots.ENDER_CHEST;
         Optional<Integer> own = stack.number("Slot").map(n -> n.byteValue() & 0xff);
         Optional<Integer> slot = own.filter(s -> !taken.contains(s));
         if (slot.isEmpty()) {
@@ -301,13 +298,13 @@ public final class RestoreMerge {
         // 1.20.1 stores effects under ActiveEffects with a numeric Id, later versions under
         // active_effects with a string id; the payload's own form says which list it belongs to.
         String key = effect.contains("Id") && !effect.contains("id") ? "ActiveEffects" : "active_effects";
-        String name = effectId(effect);
+        String name = PlayerData.effectName(effect);
         if (!taken.add(effectClaim(name))) {
             return Optional.of(takenReason(effectClaim(name)));
         }
         NbtList effects = list(key);
         for (int i = 0; i < effects.size(); i++) {
-            if (effectId(effects.get(i)).equals(name)) {
+            if (PlayerData.effectName(effects.get(i)).equals(name)) {
                 replaced.add(new Replaced("effect." + name, Section.EFFECTS, Optional.empty(), effects.get(i)));
                 effects.remove(i);
                 break;
@@ -378,18 +375,5 @@ public final class RestoreMerge {
             }
         }
         return Optional.empty();
-    }
-
-    private static String effectId(NbtTag effect) {
-        if (effect instanceof NbtCompound compound) {
-            Optional<String> name = compound.string("id").or(() -> compound.string("forge:id"));
-            if (name.isPresent()) {
-                return name.get();
-            }
-            return compound.number("Id")
-                    .map(n -> Integer.toString(n.intValue()))
-                    .orElse("unknown");
-        }
-        return "unknown";
     }
 }

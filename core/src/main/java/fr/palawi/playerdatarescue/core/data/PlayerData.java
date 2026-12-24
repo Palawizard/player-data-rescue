@@ -194,7 +194,8 @@ public final class PlayerData {
         return candidate;
     }
 
-    static String effectName(NbtTag effect) {
+    /** The name of a saved effect in its unit id: its id, or its number in the data of 1.20.1. */
+    public static String effectName(NbtTag effect) {
         if (effect instanceof NbtCompound compound) {
             Optional<String> name = compound.string("id").or(() -> compound.string("forge:id"));
             if (name.isPresent()) {
