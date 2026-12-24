@@ -2,7 +2,6 @@ package fr.palawi.playerdatarescue.mc;
 
 import fr.palawi.playerdatarescue.core.data.CoreValues;
 import fr.palawi.playerdatarescue.core.incident.Incident;
-import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.recurring.RecurringIssues;
 import fr.palawi.playerdatarescue.core.rescue.RescueTarget;
@@ -47,7 +46,7 @@ public interface GameJoin {
     /** Saves the player through the game's own save path (SPEC.md step 5). */
     void save();
 
-    void tellPlayer(Outcome outcome);
+    void tellPlayer(Incident incident);
 
     /** Tells the player that set-aside data came back at this join. */
     void tellRestored(int entries);

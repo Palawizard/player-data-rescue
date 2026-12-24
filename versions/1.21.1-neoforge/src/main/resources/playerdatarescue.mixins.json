@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "fr.palawi.playerdatarescue.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["CommandsMixin", "ConnectionAccess", "ConnectionMixin", "NeoForgeConfigurationMixin", "PlayerDataStorageMixin", "PlayerListAccess", "PlayerListMixin"],
+  "mixins": ["AttachmentHolderMixin", "CommandsMixin", "ConnectionAccess", "ConnectionMixin", "NeoForgeConfigurationMixin", "ItemStackMixin", "PlayerDataStorageMixin", "PlayerListAccess", "PlayerListMixin"],
   "injectors": {
     "defaultRequire": 1
   }

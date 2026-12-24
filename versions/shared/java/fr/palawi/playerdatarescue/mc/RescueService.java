@@ -186,6 +186,9 @@ public final class RescueService {
             source.restore();
             throw e;
         }
+        if (result.outcome() != Outcome.NOT_DATA_RELATED) {
+            result = DropService.addTo(join, result);
+        }
         RestoreService.rescued(join, result, folder);
         Incident incident;
         try {
@@ -223,13 +226,7 @@ public final class RescueService {
             }
             return false;
         }
-        try {
-            join.save();
-            store.prune(join.id(), config.maxIncidentsPerPlayer());
-        } catch (IOException | RuntimeException e) {
-            // The game saves the player again later, at the latest when they leave.
-            LOGGER.error("[{}] {} was rescued, but saving them right away failed", ModInfo.MOD_ID, join.name(), e);
-        }
+        saveAndPrune(join, store);
         if (incident != null) {
             LOGGER.warn(
                     "[{}] rescued {} ({}, {}): {} part(s) set aside after {} attempt(s). Report: {}",
@@ -240,7 +237,7 @@ public final class RescueService {
                     incident.entries().size(),
                     result.attempts(),
                     folder.resolve("report.txt"));
-            notify(join, incident, shown, result.outcome());
+            notify(join, incident, shown);
             RecurringService.rescued(join, result);
         }
         return true;
@@ -336,15 +333,31 @@ public final class RescueService {
         return pending == null ? Optional.empty() : Optional.ofNullable(pending.fallback());
     }
 
+    /**
+     * The game placed the player without a rescue. Sets aside what it dropped from their data
+     * (T4), then ends the restore and the recurring issues of this join.
+     */
+    public static void onPlaced(GameJoin join) {
+        long start = Timing.start();
+        try {
+            if (!join.placed()) {
+                return;
+            }
+            boolean dropped = DropService.finish(join);
+            RestoreService.joined(join);
+            if (!dropped) {
+                RecurringService.joined(join);
+            }
+        } finally {
+            Timing.stop(join.id(), start);
+        }
+    }
+
     /** The login handler returned. Finishes a T2 incident once the player is in the world. */
     public static void onLoginFinished(GameJoin join) {
         long start = Timing.start();
         Unreadable pending = UNREADABLE.isEmpty() ? null : UNREADABLE.remove(join.id());
         boolean placed = join.placed();
-        if (placed) {
-            RestoreService.joined(join);
-            RecurringService.joined(join);
-        }
         Timing.stop(join.id(), start);
         if (Timing.ENABLED) {
             long[] cost = Timing.take(join.id());
@@ -371,22 +384,32 @@ public final class RescueService {
                             ? "the previous save"
                             : "no saved data (unreadable file)",
                     pending.folder().resolve("report.txt"));
-            notify(join, incident, shown(join, pending.folder()), pending.outcome());
+            notify(join, incident, shown(join, pending.folder()));
         } catch (IOException | RuntimeException e) {
             LOGGER.error("[{}] could not write the report of {}", ModInfo.MOD_ID, join.name(), e);
         }
     }
 
-    private static void notify(GameJoin join, Incident incident, String shown, Outcome outcome) {
+    static void saveAndPrune(GameJoin join, IncidentStore store) {
+        try {
+            join.save();
+            store.prune(join.id(), config.maxIncidentsPerPlayer());
+        } catch (IOException | RuntimeException e) {
+            // The game saves the player again later, at the latest when they leave.
+            LOGGER.error("[{}] {} was rescued, but saving them right away failed", ModInfo.MOD_ID, join.name(), e);
+        }
+    }
+
+    static void notify(GameJoin join, Incident incident, String shown) {
         if (config.notifyPlayer()) {
-            join.tellPlayer(outcome);
+            join.tellPlayer(incident);
         }
         if (config.notifyOperators()) {
             join.tellOperators(incident, shown, config.commandPermissionLevel());
         }
     }
 
-    private static String shown(GameJoin join, Path folder) {
+    static String shown(GameJoin join, Path folder) {
         return join.worldDirectory()
                 .toAbsolutePath()
                 .normalize()
@@ -395,7 +418,7 @@ public final class RescueService {
                 .replace('\\', '/');
     }
 
-    private static IncidentRecorder.Context context(GameJoin join, Path folder, List<String> originals) {
+    static IncidentRecorder.Context context(GameJoin join, Path folder, List<String> originals) {
         return new IncidentRecorder.Context(
                 join.id(),
                 join.name(),

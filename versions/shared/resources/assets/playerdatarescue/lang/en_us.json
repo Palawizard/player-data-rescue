@@ -1,5 +1,6 @@
 {
   "playerdatarescue.player.rescued": "Some of your saved data could not be loaded and was set aside. An admin can restore it.",
+  "playerdatarescue.player.vehicle": "What you were riding could not be loaded, so you joined without it. An admin has a copy of its data.",
   "playerdatarescue.player.previous_save": "Your latest save could not be read, so you joined with the save before it.",
   "playerdatarescue.player.unreadable": "Your saved data could not be read, so you joined as a new player. An admin has a copy of the old files.",
   "playerdatarescue.operator.rescued": "[Player Data Rescue] %s joined after a rescue: %s set aside. Most likely: %s. Report: %s",

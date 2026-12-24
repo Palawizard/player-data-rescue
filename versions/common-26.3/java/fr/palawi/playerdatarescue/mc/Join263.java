@@ -3,7 +3,6 @@ package fr.palawi.playerdatarescue.mc;
 import com.mojang.authlib.GameProfile;
 import fr.palawi.playerdatarescue.core.data.CoreValues;
 import fr.palawi.playerdatarescue.core.incident.Incident;
-import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.recurring.RecurringIssues;
 import fr.palawi.playerdatarescue.core.rescue.RescueTarget;
@@ -174,10 +173,10 @@ public final class Join263 implements GameJoin {
     }
 
     @Override
-    public void tellPlayer(Outcome outcome) {
+    public void tellPlayer(Incident incident) {
         ServerPlayer player = server.getPlayerList().getPlayer(id());
         if (player != null) {
-            player.sendSystemMessage(Notices.forPlayer(outcome));
+            player.sendSystemMessage(Notices.forPlayer(incident));
         }
     }
 

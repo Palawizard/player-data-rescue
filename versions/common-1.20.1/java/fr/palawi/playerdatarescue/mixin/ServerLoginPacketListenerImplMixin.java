@@ -90,7 +90,7 @@ abstract class ServerLoginPacketListenerImplMixin {
     /** The game placed the player; also the end of a placement that was delayed. */
     @Inject(method = "placeNewPlayer", at = @At("RETURN"))
     private void playerdatarescue$placed(ServerPlayer player, CallbackInfo ci) {
-        RestoreService.joined(new Join1201(server, connection, gameProfile));
+        RescueService.onPlaced(new Join1201(server, connection, gameProfile));
     }
 
     @Inject(method = "handleAcceptedLogin", at = @At("RETURN"))

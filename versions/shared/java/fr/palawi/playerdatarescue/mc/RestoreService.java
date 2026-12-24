@@ -145,17 +145,24 @@ public final class RestoreService {
     }
 
     /**
-     * The join ended without a rescue. When the player is not in the world after all, the record
-     * stays on disk and the next join settles it from what the player file holds.
+     * The game placed the player itself. What it dropped from the data (T4) counts as set aside
+     * by a rescue.
      */
-    public static void joined(GameJoin join) {
-        if (!join.placed()) {
-            return;
-        }
+    static void joined(GameJoin join) {
         Active active = ACTIVE.remove(join.id());
         if (active != null) {
-            finish(join, RestoreJoin.End.joined());
+            finish(join, inWorld(active));
         }
+    }
+
+    private static RestoreJoin.End inWorld(Active active) {
+        RescueResult rescue = active.rescue;
+        return rescue == null || active.incident == null
+                ? RestoreJoin.End.joined()
+                : RestoreJoin.End.rescued(
+                        active.incident.getFileName().toString(),
+                        rescue.outcome(),
+                        rescue.aside().stream().map(a -> a.unit().payload()).toList());
     }
 
     /** The rescue of this join ran; where the join ends is decided once the rescue returns. */
@@ -180,17 +187,7 @@ public final class RestoreService {
             return;
         }
         if (rescued) {
-            RescueResult rescue = active.rescue;
-            finish(
-                    join,
-                    rescue == null || active.incident == null
-                            ? RestoreJoin.End.joined()
-                            : RestoreJoin.End.rescued(
-                                    active.incident.getFileName().toString(),
-                                    rescue.outcome(),
-                                    rescue.aside().stream()
-                                            .map(a -> a.unit().payload())
-                                            .toList()));
+            finish(join, inWorld(active));
             return;
         }
         try {
