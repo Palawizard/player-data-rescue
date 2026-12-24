@@ -6,15 +6,13 @@
 # operator online gets the recurring notice once. S14 is S13Bot's next join with the test mod
 # fixed: the key loads, and the record moves to recurring/closed/.
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
-# Uses from prod-smoke.ps1 and smoke-scenarios.ps1: $serverDir, $Loader, $expectedIncidents,
+# Uses from prod-smoke.ps1 and smoke-scenarios.ps1: $serverDir, $expectedIncidents,
 # $playerMessage, Get-ScenarioValue, Get-OfflineUuid, Set-PlayerModes, Start-JoinBot,
 # Wait-JoinBot, Get-LatestLogLength, Wait-ForLog.
 
 function Get-RecurringKey {
-    # The key S13 sets aside on this loader, or $null where the game drops it without an error (T4).
-    $expected = (Get-ScenarioValue -Table $expectedIncidents -ScenarioId 'S13').Value
-    if ($null -eq $expected) { return $null }
-    return $expected.Entry
+    # The key S13 sets aside on this loader.
+    return (Get-ScenarioValue -Table $expectedIncidents -ScenarioId 'S13').Value.Entries[0]
 }
 
 function Get-RecurringRecords {
@@ -54,7 +52,7 @@ function Reset-RecurringStreaks {
     $problems = @()
     $lines = @()
     $key = Get-RecurringKey
-    if ($Scenario.Id -ne 'S13' -or $null -eq $key) { return @{ Problems = $problems; Lines = $lines } }
+    if ($Scenario.Id -ne 'S13') { return @{ Problems = $problems; Lines = $lines } }
     $streaks = Get-RecurringStreaks -Key $key
     $s2 = Get-OfflineUuid -Name 'S2Bot'
     if ($streaks.Count -ne 1 -or $null -eq $streaks[$s2] -or $streaks[$s2].Streak -ne 1) {
@@ -83,7 +81,7 @@ function Test-RecurringJoin {
     param([hashtable]$Scenario, [int]$Index, [string]$JoinLog, [string]$BotOutput)
     $problems = @()
     $key = Get-RecurringKey
-    if ($Scenario.Id -ne 'S13' -or $null -eq $key) { return , $problems }
+    if ($Scenario.Id -ne 'S13') { return , $problems }
     $join = $Index + 1
     $open = Get-OpenRecord -Key $key
     $made = $JoinLog -match ([regex]::Escape($key) + ' fails to load at every join')
@@ -108,10 +106,6 @@ function Test-RecurringRecord {
     $problems = @()
     $lines = @()
     $key = Get-RecurringKey
-    if ($null -eq $key) {
-        if ((Get-RecurringRecords -Folder '').Count -gt 0) { $problems += "$($Scenario.Id) left a recurring record, none expected on $Loader." }
-        return @{ Problems = $problems; Lines = $lines }
-    }
     $open = Get-OpenRecord -Key $key
     if ($Scenario.Id -eq 'S13') {
         if ($open.Count -ne 1) { return @{ Problems = @("S13 left $($open.Count) open record(s) of $key, expected 1."); Lines = $lines } }
@@ -159,7 +153,7 @@ function Test-RecurringNotice {
     # still there at the fourth, and the recurring notice, with a suspect, exactly once.
     param([hashtable]$Scenario, [string]$OperatorOutput)
     $key = Get-RecurringKey
-    if ($Scenario.Id -ne 'S13' -or $null -eq $key) { return @{ Problems = @(); Lines = @() } }
+    if ($Scenario.Id -ne 'S13') { return @{ Problems = @(); Lines = @() } }
     $problems = @()
     $received = @($OperatorOutput -split "`r?`n")
     $notices = @($received | Where-Object {

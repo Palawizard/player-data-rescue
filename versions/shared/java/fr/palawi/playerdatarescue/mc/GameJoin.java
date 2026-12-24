@@ -2,12 +2,11 @@ package fr.palawi.playerdatarescue.mc;
 
 import fr.palawi.playerdatarescue.core.data.CoreValues;
 import fr.palawi.playerdatarescue.core.incident.Incident;
-import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.recurring.RecurringIssues;
 import fr.palawi.playerdatarescue.core.rescue.RescueTarget;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -15,6 +14,14 @@ import java.util.UUID;
  * game calls the rescue needs. Each {@code common-<minecraft>} folder implements it.
  */
 public interface GameJoin {
+    enum DropAtFeet {
+        DROPPED,
+        /** The game cannot read the whole stack; nothing was dropped. */
+        UNREAD,
+        /** The item did not enter the world: another mod cancelled it, or put its own in its place. */
+        REFUSED
+    }
+
     /** The running server: a new start, or a new integrated server, is a new object. */
     Object server();
 
@@ -47,16 +54,16 @@ public interface GameJoin {
     /** Saves the player through the game's own save path (SPEC.md step 5). */
     void save();
 
-    void tellPlayer(Outcome outcome);
+    void tellPlayer(Incident incident);
 
     /** Tells the player that set-aside data came back at this join. */
     void tellRestored(int entries);
 
     /**
-     * Drops restored stacks that found no free slot at the player's feet, with no pickup delay
-     * (SPEC.md section 7.1). Each stack is decoded by the game; returns those it could not read.
+     * Drops a restored stack that found no free slot at the player's feet, with no pickup delay
+     * (SPEC.md section 7.1), after the data fixes from {@code dataVersion}.
      */
-    List<NbtCompound> dropAtFeet(List<NbtCompound> stacks);
+    DropAtFeet dropAtFeet(NbtCompound stack, Optional<Integer> dataVersion);
 
     /**
      * Tells every online operator except the joining player about a recurring issue; returns how

@@ -43,7 +43,7 @@ final class BrokenSerializer implements IAttachmentSerializer<BrokenValue> {
                 TestModes.LOG_PREFIX,
                 TestModes.ATTACHMENT_ID,
                 value.owner(),
-                unreadable ? "unreadable" : "int");
+                unreadable ? "unreadable" : "int " + value.value());
         if (unreadable) {
             output.putString("value", "unreadable");
         } else {

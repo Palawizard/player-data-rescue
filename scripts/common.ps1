@@ -187,6 +187,14 @@ function Get-BuiltSmokeJars {
     )
 }
 
+function Read-LogText {
+    # The text of a file that another process may be writing. When the file grows during the read,
+    # Get-Content -Raw returns several strings, and their Length is then how many there are.
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    return (@(Get-Content -LiteralPath $Path -Raw) -join '')
+}
+
 function Read-SmokeJarHash {
     # Reads the hash that prod-smoke.ps1 wrote for the JARs it copied into the server: empty when
     # one of them was missing. Get-Content -Raw gives $null for an empty file.

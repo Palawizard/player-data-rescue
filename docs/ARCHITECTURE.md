@@ -69,8 +69,10 @@ Checked in the sources. The smoke test checks that the player joins in each case
 | Inventory or ender chest item with an unknown id | Dropped silently (the registry returns air) | Dropped, ERROR `Tried to load invalid item` | Dropped, reported to the `ProblemReporter` (WARN) |
 | Effect with an unknown id | Dropped silently | Dropped, ERROR log | Dropped, the valid effects are kept, WARN |
 | Vehicle with an unknown entity type | Dropped, WARN `Skipping Entity with id {}` | same | same |
+| Unknown item inside a container item | Kept: the stack's tag stays raw | The container keeps its other items, the unknown one is dropped, ERROR | same, reported to the `ProblemReporter` |
+| Capability, attachment or top-level key of a removed mod | Not read, so not written back | same (NeoForge logs an ERROR per attachment) | same |
 
-None of these throws, so none of them reaches the placement catch: the player joins and the unit is lost at the next save. Only an exception during the load does (a Forge capability, a Fabric mod's own key, a data-fixer or codec exception, or a mod's login code).
+None of these throws, so none of them reaches the placement catch: without the mod, the player joins and the unit is lost at the next save. The rescue finds them after the load (Hooks of the silent drops). Only an exception during the load does (a Forge capability, a Fabric mod's own key, a data-fixer or codec exception, or a mod's login code).
 
 ### Hooks used by the rescue (M2)
 
@@ -89,6 +91,25 @@ Each attempt of a rescue builds a new player:
 - 1.20.1: `new ServerPlayer(MinecraftServer, ServerLevel, GameProfile)`, then `PlayerList#load(ServerPlayer)` (load only) or `PlayerList#placeNewPlayer(Connection, ServerPlayer)`.
 - 1.21.1: `PlayerList#getPlayerForLogin(GameProfile, ClientInformation)`, which only calls the constructor on this version, then `PlayerList#load(ServerPlayer)` or `PlayerList#placeNewPlayer(Connection, ServerPlayer, CommonListenerCookie)`.
 - 26.3: load only builds `new ServerPlayer(MinecraftServer, ServerLevel, GameProfile, ClientInformation)` and loads `PlayerList#loadPlayerData(NameAndId)` through `TagValueInput`, as `PrepareSpawnTask$Ready#spawn` does. On 26.3 the loader's player loading event is not part of the read: `Ready#spawn` fires it right after `ServerPlayer#load`, Forge only when the player has saved data (`ForgeEventFactory.firePlayerLoadingEvent(Player, File, String)`) and NeoForge every time (`EventHooks.firePlayerLoadingEvent(Player, PlayerList, String)`), so load only fires it the same way (`PlayerLoadingEvent`, set by each loader's entrypoint). Placement calls `PrepareSpawnTask#spawnPlayer` again. The spawn level and position are chosen earlier, in `PrepareSpawnTask#start` during configuration, from the original data: an unknown dimension gives the respawn level (or the overworld) with the stored coordinates, as without the mod. A rescue cannot move the player on 26.3, so the 26.3 band does not check the dimension (SPEC.md section 4.1), and a position the core values reset is written to the data but the player still spawns where the configuration put them.
+
+### Hooks of the silent drops (T4)
+
+Checked in December 2026 in the same sources. The hooks only look: none of them changes what the game or the loader does (ADR-PDR-015).
+
+| Band | Load of the player | Decode problems |
+|---|---|---|
+| 1.20.1 | `@Inject` at the `RETURN` of `PlayerList#load(ServerPlayer)`. It returns the tag before its data fixes, so the search applies them again. | None: the game says nothing. A saved slot that is empty after the load is the sign. |
+| 1.21.1 | `@Inject` at the `HEAD` and `RETURN` of the same method | `@ModifyArg` on `DataResult#resultOrPartial(Consumer)` in `ItemStack#parse(HolderLookup.Provider, Tag)`, which counts the calls of the logger it is given |
+| 26.3 | `@Inject` at the `RETURN` of `PlayerList#loadPlayerData(NameAndId)`, for the tag, and at the `HEAD` of `PlayerList#placeNewPlayer`, when the player is loaded | `@Inject` at the `HEAD` of `ProblemReporter.Collector#report(Problem)` |
+| NeoForge (1.21.1, 26.3) | as the band | `@ModifyArg` on the two `Logger#error` overloads of `AttachmentHolder#deserializeAttachments`, which keep the key and the exception of an attachment it skips on a player |
+
+At each load, `OddLoads` asks a few cheap questions: did the game report a problem, are there fewer effects than saved, is the vehicle's type unknown, is there a key of a mod that is not installed? Only a load with a yes is kept in memory (`DropService`), and the search waits until the player is in the world. It compares every unit with what the game made of it: the core walks the units (`core/drops`, `SilentDrops`) and the band answers for the game (`DropProbe`). A key of a missing mod that the game still writes back is left alone, and is not checked again by this process: the installed mods decide it, and they cannot change while it runs.
+
+- The player joined without a rescue: `RescueService#onPlaced`, called when the login handler returns, writes a T4 incident before any save of the player.
+- The player joined through a T1 or T3 rescue: the drops of the placed data join that incident.
+- A stack the game kept without part of its content is taken out of its slot once the incident is written, so that the restore does not make a second copy. If something moved it since the load, it is left where it is, is not set aside, and its saved data goes to the log.
+- The search checks each unit on its own: one that throws is logged with its data and the others are still checked. When the search fails or its incident cannot be written, the player keeps what the game loaded, and a restore of that join does not count as done (`RestoreService`, `RestoreJoin.End`).
+- The kept load is freed when the login ends, whatever its result.
 
 ### Cleanup after a failed placement (T3)
 
@@ -118,7 +139,7 @@ Checked on 2026-11-24 in the same sources, for every Tier A band.
 | 1.21.1 | same constructor | `@Inject` before `PlayerList#getPlayerForLogin(GameProfile, ClientInformation)` in `ServerConfigurationPacketListenerImpl#handleConfigurationFinished`, after the method has moved to the server thread (NeoForge's copy of the guard mixin has the same hook) |
 | 26.3 | same constructor | `@Inject` before `PrepareSpawnTask#spawnPlayer(Connection, CommonListenerCookie)` in `ServerConfigurationPacketListenerImpl#handleConfigurationFinished`, on the server thread and after the duplicate login and `canPlayerLogin` checks (NeoForge's copy of the guard mixin has the same hook). `PrepareSpawnTask$Ready#spawn` reads the player file again through `PlayerList#loadPlayerData`, so it reads the merged data; the first read, in `PrepareSpawnTask#start`, only decides the spawn, which a restore never changes. `start` is not hooked: it can run on a network thread once the code of conduct is accepted, and before the duplicate login check (checked with `javap` on 2026-11-25) |
 
-Permission checks and clickable text differ by version and live in each `common-<minecraft>` folder (`Texts`): `CommandSourceStack#hasPermission(int)` and `new ClickEvent(Action.RUN_COMMAND, ...)` on 1.20.1 and 1.21.1; the `Commands.LEVEL_*` permission checks on `CommandSourceStack#permissions()` and `ClickEvent.RunCommand` on 26.3. Restored stacks with no free slot are decoded with `ItemStack.of(CompoundTag)` (1.20.1), `ItemStack.parse(HolderLookup.Provider, Tag)` (1.21.1) or `ItemStack.CODEC` with `RegistryOps` (26.3), and spawned as an `ItemEntity` with no pickup delay at the player's position.
+Permission checks and clickable text differ by version and live in each `common-<minecraft>` folder (`Texts`): `CommandSourceStack#hasPermission(int)` and `new ClickEvent(Action.RUN_COMMAND, ...)` on 1.20.1 and 1.21.1; the `Commands.LEVEL_*` permission checks on `CommandSourceStack#permissions()` and `ClickEvent.RunCommand` on 26.3. Restored stacks with no free slot are decoded with `ItemStack.of(CompoundTag)` (1.20.1) or `ItemStack.CODEC` with `RegistryOps` (1.21.1 and 26.3; on 1.21.1, `ItemStack.parse` would accept a stack that lost a part of its content), and spawned as an `ItemEntity` with no pickup delay at the player's position. The game's item data fixer (`References.ITEM_STACK`) runs on them first, from the data version kept with each stack in `restore-pending.dat`.
 
 ## Restore
 
@@ -133,7 +154,7 @@ The core holds them (`core/recurring`): `RecurringIssues#failures` picks the uni
 1. Guard the placement with an injection inside the catch of the login handler (ADR-PDR-009). On a failure, hand over to the rescue flow; when it lets the player in, the handler returns there. The normal path is unchanged apart from two small hooks (S12).
 2. Detect T2 at the read site: at the warning the game logs when it cannot parse the file, back up both files before any save can overwrite them. On 1.20.1, also hand the readable `.dat_old` to the load; 1.21.1 and 26.3 read it themselves. The incident is written once the player is in.
 3. Back up the source files (SPEC.md step 1), then classify: load the original data into a new player without placing it. A throw there is T1; otherwise the failure came from placement (T3).
-4. Sanitize, then retry (T1). Reset invalid core values, then load again into a new player each time, setting aside the units the failure points at: the units whose namespace is a suspected mod (SPEC.md section 5), and if none matches, every opaque unit left (mod attachments and capabilities, unknown top-level keys). At most 8 loads. The mod never reimplements vanilla loading (ADR-PDR-001): each attempt goes through the game's own read (ADR-PDR-010). Units with a known decoder (items, effects, the vehicle) do not throw on the Tier A bands; the game drops the unknown ones itself, which is trigger T4.
+4. Sanitize, then retry (T1). Reset invalid core values, then load again into a new player each time, setting aside the units the failure points at: the units whose namespace is a suspected mod (SPEC.md section 5), and if none matches, every opaque unit left (mod attachments and capabilities, unknown top-level keys). At most 8 loads. The mod never reimplements vanilla loading (ADR-PDR-001): each attempt goes through the game's own read (ADR-PDR-010). Units with a known decoder (items, effects, the vehicle) do not throw on the Tier A bands; the game drops the unknown ones itself, and they are looked for once the player is in (T4).
 5. Place the salvaged data. If that fails, or the failure was at placement, place the minimal profile and set every other section aside whole. If that fails too, the failure is not data-related: put the original back, write the diagnosis report, let the game disconnect the player, and try no rescue for that player until the server restarts. A player with no saved data at all who cannot join gets the diagnosis straight away.
 
 ## Units of mod data
@@ -155,13 +176,13 @@ The core splits the saved tag into units (`PlayerData`), whatever the loader: Fo
 
 ## Mixins
 
-- The placement guard and its return hook, the T2 hooks, the save skip and save invoker of `PlayerList`, an accessor for the netty channel of `Connection`, and the packet hold (`Connection#send` and the two injections around the placement call), listed per band under Hook points. Plain Mixin injectors and accessors only, no MixinExtras (ADR-PDR-009).
+- The placement guard and its return hook, the T2 hooks, the save skip and save invoker of `PlayerList`, an accessor for the netty channel of `Connection`, and the packet hold (`Connection#send` and the two injections around the placement call), the T4 hooks on the load of a player and on the places where the game and NeoForge log what they could not read, all listed per band under Hook points. Plain Mixin injectors and accessors only, no MixinExtras (ADR-PDR-009).
 - No `@Overwrite` and no `@Redirect`.
 - Forge 1.20.1 runs on SRG names and ships a refmap written by the mixin annotation processor; the other bands run on Mojang names or are remapped by Loom.
 
 ## Performance and safety
 
-- On the normal path the mod runs, with no IO and no reflection: the return hook of the login handler, on 1.20.1 the read hook of `PlayerDataStorage#load`, and the packet hold (a hold and a release around the placement call, and a release in the return hook). Their measured cost is in [TESTING.md](TESTING.md), Normal path cost. Each packet the server sends also costs, when nothing is held, a callback object and one volatile read.
+- On the normal path the mod runs, with no IO and no reflection: the return hook of the login handler, on 1.20.1 the read hook of `PlayerDataStorage#load`, the packet hold (a hold and a release around the placement call, and a release in the return hook), and the look at the loaded player for silent drops. Their measured cost is in [TESTING.md](TESTING.md), Normal path cost. Each packet the server sends also costs, when nothing is held, a callback object and one volatile read. On 1.21.1, every `ItemStack.parse` of the server also makes one small wrapper around its error handler (`ItemStackMixin`), which adds one to a counter when the game reports a stack it could not read.
 - Restore is limited to operators and the console.
 - The mod only runs the game's own decoders on quarantined data, never anything else.
 - A single entry's payload is capped at 2 MiB. Larger units are recorded as "too large" and kept in `original/` only.
@@ -175,6 +196,4 @@ The core splits the saved tag into units (`PlayerData`), whatever the loader: Fo
 
 ## Open questions
 
-- The units that vanilla drops without an exception (S1, S3, S4, and S2 and S13 on NeoForge) are trigger T4 in [SPEC.md](SPEC.md), a later milestone with its own hooks.
 - The 1.20.1 placement that waits for a player with the same UUID to leave (`DELAY_ACCEPT`) runs outside the guarded try, so a failure there is not rescued (Hook points, 1.20.1 gap).
-- The report's next step and the player message name `/pdrescue restore`, and SPEC.md section 3 asks for a clickable `/pdrescue show` in the operator message. The commands come with M3; until then the operator message has no link.

@@ -5,6 +5,7 @@ import fr.palawi.playerdatarescue.core.incident.Incident;
 import fr.palawi.playerdatarescue.core.incident.IncidentFiles;
 import fr.palawi.playerdatarescue.core.incident.IncidentRecorder;
 import fr.palawi.playerdatarescue.core.incident.IncidentStore;
+import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.io.AtomicFiles;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.nbt.Snbt;
@@ -16,6 +17,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -43,11 +45,16 @@ public final class RestoreService {
      */
     private static final Map<Path, Set<UUID>> WAITING = new HashMap<>();
 
-    /** A join with a restore record: the source it wrote the merged data to, if it did, and its rescue. */
+    /**
+     * A join with a restore record: the source it wrote the merged data to, if it did, the
+     * incident it made, and what is neither in the world nor in that incident.
+     */
     private static final class Active {
         final DataSource written;
         RescueResult rescue;
         Path incident;
+        final List<RestoreJoin.Missing> missing = new ArrayList<>();
+        String unknown;
 
         Active(DataSource written) {
             this.written = written;
@@ -145,17 +152,26 @@ public final class RestoreService {
     }
 
     /**
-     * The join ended without a rescue. When the player is not in the world after all, the record
-     * stays on disk and the next join settles it from what the player file holds.
+     * The game placed the player itself. What it dropped from the data (T4) counts as set aside
+     * by a rescue.
      */
-    public static void joined(GameJoin join) {
-        if (!join.placed()) {
-            return;
-        }
+    static void joined(GameJoin join) {
         Active active = ACTIVE.remove(join.id());
         if (active != null) {
-            finish(join, RestoreJoin.End.joined());
+            finish(join, inWorld(active));
         }
+    }
+
+    private static RestoreJoin.End inWorld(Active active) {
+        RescueResult rescue = active.rescue;
+        RestoreJoin.End end = rescue == null || active.incident == null
+                ? RestoreJoin.End.joined()
+                : RestoreJoin.End.rescued(
+                        active.incident.getFileName().toString(),
+                        rescue.outcome(),
+                        rescue.aside().stream().map(RescueResult.SetAside::unit).toList());
+        end = end.missing(active.missing);
+        return active.unknown == null ? end : end.unknown(active.unknown);
     }
 
     /** The rescue of this join ran; where the join ends is decided once the rescue returns. */
@@ -164,6 +180,37 @@ public final class RestoreService {
         if (active != null) {
             active.rescue = result;
             active.incident = incident;
+        }
+    }
+
+    /**
+     * The report of this join's rescue could not be written, so no restore can read that incident.
+     * {@link #missing} takes what it would have held.
+     */
+    static void unrecorded(GameJoin join, RescueResult result) {
+        Active active = ACTIVE.get(join.id());
+        if (active == null) {
+            return;
+        }
+        active.incident = null;
+        if (result.outcome() != Outcome.RESCUED) {
+            unknown(join, "it was set aside again, but that report could not be written (see the server log)");
+        }
+    }
+
+    /** Neither the world nor an incident of this join is sure to hold these. */
+    static void missing(GameJoin join, List<RestoreJoin.Missing> missing) {
+        Active active = ACTIVE.get(join.id());
+        if (active != null) {
+            active.missing.addAll(missing);
+        }
+    }
+
+    /** The player is in the world, but what the game loaded could not be checked. */
+    static void unknown(GameJoin join, String reason) {
+        Active active = ACTIVE.get(join.id());
+        if (active != null) {
+            active.unknown = reason;
         }
     }
 
@@ -180,17 +227,7 @@ public final class RestoreService {
             return;
         }
         if (rescued) {
-            RescueResult rescue = active.rescue;
-            finish(
-                    join,
-                    rescue == null || active.incident == null
-                            ? RestoreJoin.End.joined()
-                            : RestoreJoin.End.rescued(
-                                    active.incident.getFileName().toString(),
-                                    rescue.outcome(),
-                                    rescue.aside().stream()
-                                            .map(a -> a.unit().payload())
-                                            .toList()));
+            finish(join, inWorld(active));
             return;
         }
         try {
@@ -216,37 +253,63 @@ public final class RestoreService {
     private static void finish(GameJoin join, RestoreJoin.End end) {
         try {
             RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(root(join), join.id(), end);
-            if (!delivery.drops().isEmpty()) {
-                List<NbtCompound> unread = join.dropAtFeet(delivery.drops());
-                LOGGER.warn(
-                        "[{}] {} had no free slot for {} restored stack(s); dropped at their feet",
-                        ModInfo.MOD_ID,
-                        join.name(),
-                        delivery.drops().size() - unread.size());
-                for (NbtCompound stack : unread) {
-                    LOGGER.error(
-                            "[{}] the game could not read a restored stack of {}, so it was not dropped: {}",
-                            ModInfo.MOD_ID,
-                            join.name(),
-                            Snbt.write(stack));
-                }
+            List<RestoreJoin.Drop> unread = new ArrayList<>();
+            List<RestoreJoin.Drop> refused = new ArrayList<>();
+            dropAtFeet(join, delivery.drops(), unread, refused);
+            int restored = RestoreJoin.delivered(root(join), join.id(), delivery, unread, refused);
+            if (restored > 0) {
+                join.tellRestored(restored);
             }
-            RestoreJoin.delivered(root(join), join.id());
-            if (delivery.restored() > 0) {
-                join.tellRestored(delivery.restored());
-            }
-            if (delivery.restored() + delivery.setAsideAgain() > 0) {
+            if (restored + delivery.setAsideAgain() > 0) {
                 LOGGER.warn(
                         "[{}] {} joined with {} restored entr{}, {} set aside again",
                         ModInfo.MOD_ID,
                         join.name(),
-                        delivery.restored(),
-                        delivery.restored() == 1 ? "y" : "ies",
+                        restored,
+                        restored == 1 ? "y" : "ies",
                         delivery.setAsideAgain());
             }
             forgetIfDone(join.worldDirectory(), join.id());
         } catch (IOException | RuntimeException e) {
             LOGGER.error("[{}] could not record the restore of {}", ModInfo.MOD_ID, join.name(), e);
+        }
+    }
+
+    /** Fills {@code unread} with the stacks the game could not read, {@code refused} with those another mod stopped. */
+    private static void dropAtFeet(
+            GameJoin join,
+            List<RestoreJoin.Drop> drops,
+            List<RestoreJoin.Drop> unread,
+            List<RestoreJoin.Drop> refused) {
+        int dropped = 0;
+        for (RestoreJoin.Drop drop : drops) {
+            switch (join.dropAtFeet(drop.loose().stack(), drop.loose().dataVersion())) {
+                case DROPPED -> dropped++;
+                case UNREAD -> {
+                    unread.add(drop);
+                    LOGGER.error(
+                            "[{}] the game could not read a restored stack of {}, so it was not dropped and is kept: {}",
+                            ModInfo.MOD_ID,
+                            join.name(),
+                            Snbt.write(drop.loose().stack()));
+                }
+                case REFUSED -> {
+                    refused.add(drop);
+                    LOGGER.warn(
+                            "[{}] a restored stack of {} had no free slot, and another mod stopped or replaced its drop;"
+                                    + " check that the player got it: {}",
+                            ModInfo.MOD_ID,
+                            join.name(),
+                            Snbt.write(drop.loose().stack()));
+                }
+            }
+        }
+        if (dropped > 0) {
+            LOGGER.warn(
+                    "[{}] {} had no free slot for {} restored stack(s); dropped at their feet",
+                    ModInfo.MOD_ID,
+                    join.name(),
+                    dropped);
         }
     }
 
@@ -285,6 +348,10 @@ public final class RestoreService {
     }
 
     private static String attachmentContainer() {
-        return RescueService.bridge().loaderName().equals("neoforge") ? "neoforge:attachments" : "ForgeCaps";
+        return switch (RescueService.bridge().loaderName()) {
+            case "neoforge" -> "neoforge:attachments";
+            case "fabric" -> "fabric:attachments";
+            default -> "ForgeCaps";
+        };
     }
 }

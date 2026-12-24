@@ -23,6 +23,7 @@ public final class PdrTestForge {
         MinecraftForge.EVENT_BUS.addListener(PdrTestForge::onSave);
         MinecraftForge.EVENT_BUS.addListener(PdrTestForge::onLogin);
         context.getModEventBus().addListener(PdrTestForge::onClientSetup);
+        TestModes.modDataKey = "ForgeCaps";
         LOGGER.info("{}loaded on forge 1.21.1", TestModes.LOG_PREFIX);
     }
 

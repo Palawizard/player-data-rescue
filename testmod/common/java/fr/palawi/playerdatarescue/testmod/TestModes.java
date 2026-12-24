@@ -21,18 +21,28 @@ import java.util.WeakHashMap;
 public final class TestModes {
     public static final String LOG_PREFIX = "[pdrtest] ";
 
-    /** After each save, rename the item in inventory slot 17 to an id from a mod that is not installed. */
+    /** After each save, rename every stack of bricks of the player to an id from a mod that is not installed. */
     public static final String RENAME_ITEM = "rename-item";
     /** After each save, rename every active effect to an id from a mod that is not installed. */
     public static final String RENAME_EFFECT = "rename-effect";
     /** After each save, rename the root vehicle's entity type to one from a mod that is not installed. */
     public static final String RENAME_VEHICLE = "rename-vehicle";
+    /** After each save, rename the first item inside the container in slot 17 the same way. */
+    public static final String RENAME_NESTED_ITEM = "rename-nested-item";
+    /** After each save, add mod data under a key of a mod that is not installed. */
+    public static final String REMOVED_KEY = "removed-key";
+    /** At the next save, make {@link #REMOVED_ITEM} exist, until the server stops. */
+    public static final String REINSTALL_ITEM = "reinstall-item";
     /** After each save, cut the player file in half. */
     public static final String TRUNCATE = "truncate";
     /** After each save, cut both the player file and its {@code _old} copy in half. */
     public static final String TRUNCATE_BOTH = "truncate-both";
     /** On login, give the player the test attachment so it is saved. */
     public static final String ATTACH = "attach";
+    /** Like {@link #ATTACH}, but saved as {@link #MARK}, which later saves keep as long as the player reads it. */
+    public static final String ATTACH_MARKED = "attach-marked";
+
+    public static final int MARK = 77;
     /** The test attachment's reader throws for this player. */
     public static final String ATTACHMENT_THROWS = "attachment-throws";
     /** The test attachment is saved in a form its own reader rejects. */
@@ -56,8 +66,17 @@ public final class TestModes {
     public static final String REMOVED_ITEM = REMOVED_NAMESPACE + ":brass_ingot";
     public static final String REMOVED_EFFECT = REMOVED_NAMESPACE + ":poison_cloud";
     public static final String REMOVED_VEHICLE = REMOVED_NAMESPACE + ":cart";
+    public static final String REMOVED_DATA = REMOVED_NAMESPACE + ":energy";
     public static final String ATTACHMENT_ID = "pdrtest:broken";
+    /** Fabric: a key this mod writes with every player although no mod has its namespace as an id. */
+    public static final String KEPT_KEY = "pdrtest_alias:kept";
+    /** Where Fabric API keeps its attachments; on Fabric, {@link #REMOVED_KEY} fills it too. */
+    public static final String FABRIC_ATTACHMENTS = "fabric:attachments";
+
     public static final int INVENTORY_SLOT = 17;
+
+    /** The compound where this loader keeps the data of mods; empty when they write to the root. */
+    public static volatile String modDataKey = "";
 
     private static final Set<Object> READ_ATTACHMENT = Collections.newSetFromMap(new WeakHashMap<>());
 
@@ -83,6 +102,11 @@ public final class TestModes {
         if (read && has(playerName, PLACEMENT_REJECTS_ATTACHMENT)) {
             throw failure("placement of " + playerName + " with attachment " + ATTACHMENT_ID);
         }
+    }
+
+    /** The value to save the test attachment with. */
+    public static int attachmentValue(String playerName, int value) {
+        return has(playerName, ATTACH_MARKED) ? MARK : value;
     }
 
     public static boolean has(String playerName, String mode) {

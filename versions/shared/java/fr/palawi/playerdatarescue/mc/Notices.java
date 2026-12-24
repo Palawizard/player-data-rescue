@@ -17,8 +17,8 @@ import net.minecraft.network.chat.MutableComponent;
 public final class Notices {
     private Notices() {}
 
-    public static Component forPlayer(Outcome outcome) {
-        MutableComponent message = switch (outcome) {
+    public static Component forPlayer(Incident incident) {
+        MutableComponent message = switch (incident.outcome()) {
             case PREVIOUS_SAVE ->
                 Component.translatableWithFallback(
                         "playerdatarescue.player.previous_save",
@@ -28,9 +28,13 @@ public final class Notices {
                         "playerdatarescue.player.unreadable",
                         "Your saved data could not be read, so you joined as a new player. An admin has a copy of the old files.");
             default ->
-                Component.translatableWithFallback(
-                        "playerdatarescue.player.rescued",
-                        "Some of your saved data could not be loaded and was set aside. An admin can restore it.");
+                incident.onlyVehicle()
+                        ? Component.translatableWithFallback(
+                                "playerdatarescue.player.vehicle",
+                                "What you were riding could not be loaded, so you joined without it. An admin has a copy of its data.")
+                        : Component.translatableWithFallback(
+                                "playerdatarescue.player.rescued",
+                                "Some of your saved data could not be loaded and was set aside. An admin can restore it.");
         };
         return message.withStyle(ChatFormatting.YELLOW);
     }

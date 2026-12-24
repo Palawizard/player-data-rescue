@@ -107,7 +107,9 @@ abstract class ServerConfigurationPacketListenerImplMixin extends ServerCommonPa
         long start = Timing.start();
         HeldPackets.release(connection);
         Timing.stop(gameProfile.id(), start);
-        RescueService.onLoginFinished(join());
+        Join263 join = join();
+        RescueService.onPlaced(join);
+        RescueService.onLoginFinished(join);
     }
 
     private Join263 join() {

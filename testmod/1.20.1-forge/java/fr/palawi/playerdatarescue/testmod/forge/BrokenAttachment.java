@@ -35,13 +35,14 @@ final class BrokenAttachment implements ICapabilitySerializable<Tag> {
     @Override
     public Tag serializeNBT() {
         boolean unreadable = unreadable();
+        int saved = TestModes.attachmentValue(player.getGameProfile().getName(), value);
         LOGGER.info(
                 "{}saved attachment {} of {} as {}",
                 TestModes.LOG_PREFIX,
                 TestModes.ATTACHMENT_ID,
                 player.getGameProfile().getName(),
-                unreadable ? "unreadable" : "int");
-        return unreadable ? StringTag.valueOf("unreadable") : IntTag.valueOf(value);
+                unreadable ? "unreadable" : "int " + saved);
+        return unreadable ? StringTag.valueOf("unreadable") : IntTag.valueOf(saved);
     }
 
     @Override

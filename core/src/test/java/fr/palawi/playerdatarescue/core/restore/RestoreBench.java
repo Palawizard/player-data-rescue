@@ -4,6 +4,8 @@ import fr.palawi.playerdatarescue.core.Fixtures;
 import fr.palawi.playerdatarescue.core.attribution.Confidence;
 import fr.palawi.playerdatarescue.core.attribution.Suspect;
 import fr.palawi.playerdatarescue.core.data.PlayerData;
+import fr.palawi.playerdatarescue.core.data.Section;
+import fr.palawi.playerdatarescue.core.data.Slots;
 import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.incident.EntryStatus;
 import fr.palawi.playerdatarescue.core.incident.Incident;
@@ -43,6 +45,8 @@ final class RestoreBench {
     final Path playerFile;
     private final NbtCompound saved;
     private int rescues;
+    /** How many entries the last join gave back. */
+    int restored;
 
     RestoreBench(Path world) throws IOException {
         this(world, "1.20.1-fabric/S1Bot.dat");
@@ -118,16 +122,27 @@ final class RestoreBench {
         return prepared;
     }
 
-    /** A join that ends with the player in the world without a rescue; returns the stacks dropped. */
+    /** A join that ends with the player in the world without a rescue; returns the stacks to drop. */
     List<NbtCompound> join() throws IOException {
         beforeRead();
         return end(RestoreJoin.End.joined());
     }
 
     List<NbtCompound> end(RestoreJoin.End end) throws IOException {
+        return end(end, true);
+    }
+
+    /** @param readable whether the game can read the stacks to drop */
+    List<NbtCompound> end(RestoreJoin.End end, boolean readable) throws IOException {
         RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(root, PLAYER, end);
-        RestoreJoin.delivered(root, PLAYER);
-        return delivery.drops();
+        restored = RestoreJoin.delivered(root, PLAYER, delivery, readable ? List.of() : delivery.drops(), List.of());
+        return delivery.drops().stream().map(drop -> drop.loose().stack()).toList();
+    }
+
+    /** A join in the world, where another mod stops every drop. */
+    void endWithRefusedDrops() throws IOException {
+        RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(root, PLAYER, RestoreJoin.End.joined());
+        restored = RestoreJoin.delivered(root, PLAYER, delivery, List.of(), delivery.drops());
     }
 
     String sha() throws IOException {
@@ -142,7 +157,7 @@ final class RestoreBench {
     void fillInventory() throws IOException {
         NbtCompound data = NbtIo.read(playerFile);
         NbtList inventory = new NbtList(NbtTag.COMPOUND);
-        for (int slot = 0; slot < RestoreMerge.INVENTORY_SLOTS; slot++) {
+        for (int slot = 0; slot < Slots.INVENTORY; slot++) {
             inventory.add(new NbtCompound()
                     .put("Slot", NbtValue.ofByte((byte) slot))
                     .put("id", NbtValue.ofString("minecraft:stone"))
@@ -176,5 +191,15 @@ final class RestoreBench {
 
     long incidents() throws IOException {
         return IncidentFiles.incidents(root, PLAYER).size();
+    }
+
+    /** A unit of the data the game loaded. */
+    static Unit unit(String id, NbtTag payload) {
+        return new Unit(id, Section.INVENTORY, Optional.empty(), Optional.empty(), payload);
+    }
+
+    /** The unit of an inventory stack. */
+    static Unit stackUnit(NbtCompound stack) {
+        return unit("inv." + (stack.number("Slot").orElseThrow().intValue() & 0xff), stack);
     }
 }

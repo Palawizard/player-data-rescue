@@ -104,7 +104,7 @@ function Start-RealClient {
     # The first run of a version downloads it, so the launcher can take minutes before the game starts.
     $deadline = (Get-Date).AddMinutes(10)
     while ((Get-Date) -lt $deadline) {
-        $text = Get-Content -LiteralPath $output -Raw -ErrorAction SilentlyContinue
+        $text = Read-LogText -Path $output
         if ($text -match "(?m)^launched\t(\d+)") {
             return @{ Launcher = $launcherProcess; GamePid = [int]$Matches[1]; GameDir = $GameDir; Name = $Name }
         }
@@ -119,9 +119,7 @@ function Start-RealClient {
 
 function Get-RealClientLog {
     param([hashtable]$Client)
-    $latest = Join-Path $Client.GameDir 'logs/latest.log'
-    if (-not (Test-Path -LiteralPath $latest)) { return '' }
-    return [string](Get-Content -LiteralPath $latest -Raw -ErrorAction SilentlyContinue)
+    return Read-LogText -Path (Join-Path $Client.GameDir 'logs/latest.log')
 }
 
 function Test-RealClientRunning {
@@ -227,10 +225,9 @@ function Test-RealClientFalls {
 # Invoke-RconCommand, Get-LatestLogLength, Wait-ForLog, Get-LogSince, Test-ScenarioIncidents,
 # Get-PlayerIncidents, Get-RconAnswer and $playerMessage.
 $realClientScenarios = @(
-    # S2 with a real client: the rescued player's message. On NeoForge the game skips the
-    # attachment itself (T4), so there is no rescue to see.
+    # S2 with a real client: the rescued player's message.
     @{ Id = 'S2'; Player = 'S2Client'; Prepare = 'attach'; Join = 'attach,attachment-throws'; Setup = @();
-        Proof = 'saved attachment pdrtest:broken of S2Client as int'; SkipOn = @('neoforge') }
+        Proof = 'saved attachment pdrtest:broken of S2Client as int' }
     # S15 with a real client: the server places the player twice on one connection, the failed
     # placement then the minimal profile, and the client only gets the second. The client must stay.
     @{ Id = 'S15'; Player = 'S15Client'; Prepare = 'attach'; Join = 'attach,placement-rejects-attachment'; Setup = @();
@@ -252,7 +249,7 @@ function Invoke-RealClientScenario {
     $client = Start-RealClient -Launcher $Context.Launcher -Root $Context.Root -Version $Context.Version -JavaExe $javaExe `
         -Name $player -GameDir (Join-Path $Context.RunRoot $player) -Port $ServerPort
     try {
-        if (-not (Wait-ForLog -Offset $joinOffset -Pattern "\[playerdatarescue\] rescued $player " -Seconds 300)) {
+        if (-not (Wait-ForLog -Offset $joinOffset -Pattern "\[playerdatarescue\] (rescued $player |$player joined, but the game could not load )" -Seconds 300)) {
             $problems += "$id (real client): no rescue of $player in the server log."
         } else {
             Start-Sleep -Seconds $realClientStaySeconds
@@ -344,7 +341,6 @@ function Invoke-RealClientScenarios {
         Invoke-RconCommand -Command 'op OpClient' -Pattern (Get-RconAnswer Op OpClient) | Out-Null
         $rescued = @()
         foreach ($scenario in $realClientScenarios) {
-            if ($scenario.SkipOn -contains $Loader) { $summary += "$($scenario.Id) real client: skipped on $Loader (T4)"; continue }
             try {
                 $result = Invoke-RealClientScenario -Scenario $scenario -Context $Context
                 $summary += $result.Line

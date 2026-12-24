@@ -30,6 +30,7 @@ public final class PdrTestNeoForge {
         ATTACHMENTS.register(modBus);
         NeoForge.EVENT_BUS.addListener(PdrTestNeoForge::onSave);
         NeoForge.EVENT_BUS.addListener(PdrTestNeoForge::onLogin);
+        TestModes.modDataKey = "neoforge:attachments";
         LOGGER.info("{}loaded on neoforge 26.3", TestModes.LOG_PREFIX);
     }
 
@@ -45,8 +46,10 @@ public final class PdrTestNeoForge {
         Player player = event.getEntity();
         String name = nameOf(player);
         TestModes.checkPlacement(name, player);
-        if (TestModes.has(name, TestModes.ATTACH) || TestModes.has(name, TestModes.UNREADABLE_ATTACHMENT)) {
-            player.setData(BROKEN, new BrokenValue(name, 42));
+        if (TestModes.has(name, TestModes.ATTACH)
+                || TestModes.has(name, TestModes.ATTACH_MARKED)
+                || TestModes.has(name, TestModes.UNREADABLE_ATTACHMENT)) {
+            player.setData(BROKEN, new BrokenValue(name, TestModes.attachmentValue(name, 42)));
         }
     }
 }

@@ -51,8 +51,10 @@ $gameDir = Join-Path $ProjectRoot "build/real-client/runs/$BandId-$Loader/S8"
 $serverWorld = Join-Path $ProjectRoot "build/prod-smoke/$BandId-$Loader/smokeworld"
 $world = Join-Path $gameDir 'saves/S8'
 $rescueRoot = Join-Path $world 'playerdatarescue'
-# NeoForge skips an attachment it cannot read and logs it (trigger T4, a later milestone).
-$expectRescue = $Loader -ne 'neoforge'
+# NeoForge skips an attachment it cannot read and logs it, so the player joins without the mod
+# too, and the rescue is a T4 instead of a T1.
+$skipsAttachment = $Loader -eq 'neoforge'
+$expectedTrigger = if ($skipsAttachment) { 'T4' } else { 'T1' }
 $entryId = if ($Loader -eq 'fabric') { 'key.pdrtest:broken' } else { 'attachment.pdrtest:broken' }
 $playerMessage = 'Some of your saved data could not be loaded and was set aside. An admin can restore it.'
 $summary = @()
@@ -134,7 +136,7 @@ Copy-Item -LiteralPath $world -Destination (Join-Path $gameDir 'saves/S8control'
 # 3. Control without the release JAR.
 Set-Mods -WithoutMod
 Set-Modes 'attach,attachment-throws'
-if ($expectRescue) {
+if (-not $skipsAttachment) {
     Invoke-WorldRun -Step 'control without the mod' -WorldName 'S8control' -Until "Couldn't place player in world" -StaySeconds 3 -JoinFails | Out-Null
 } else {
     $control = Invoke-WorldRun -Step 'control without the mod' -WorldName 'S8control' -Until "$player joined the game"
@@ -145,16 +147,9 @@ Remove-Item -LiteralPath (Join-Path $gameDir 'saves/S8control') -Recurse -Force
 # 4. The rescue of the host.
 Set-Mods
 $before = @(Get-Incidents)
-if ($expectRescue) {
-    $rescue = Invoke-WorldRun -Step 'rescue' -WorldName 'S8' -Until ([regex]::Escape($playerMessage))
-} else {
-    $rescue = Invoke-WorldRun -Step 'rescue (T4 on NeoForge)' -WorldName 'S8' -Until "$player joined the game"
-    if ($rescue.Log -notmatch 'Failed to deserialize data attachment') { $failures += 'NeoForge: the log does not show the skipped attachment.' }
-}
+$rescue = Invoke-WorldRun -Step 'rescue' -WorldName 'S8' -Until ([regex]::Escape($playerMessage))
 $incidents = @(Get-Incidents | Where-Object { $before.FullName -notcontains $_.FullName })
-if (-not $expectRescue) {
-    if ($incidents.Count -ne 0) { $failures += "rescue: $($incidents.Count) incident(s) on NeoForge, none expected (T4)." }
-} elseif ($incidents.Count -ne 1) {
+if ($incidents.Count -ne 1) {
     $failures += "rescue: $($incidents.Count) incident(s), expected 1."
 } else {
     $folder = $incidents[0].FullName
@@ -163,7 +158,7 @@ if (-not $expectRescue) {
     $originals = @(Get-ChildItem -LiteralPath (Join-Path $folder 'original') -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
     $entries = @($report.entries | ForEach-Object { $_.id })
     $summary += "incident $($incidents[0].Parent.Name)/$($incidents[0].Name): trigger $($report.trigger), outcome $($report.outcome), set aside [$($entries -join ', ')], original/ [$($originals -join ', ')], suspects [$(@($report.suspects | ForEach-Object { $_.modId }) -join ', ')]"
-    if ($report.trigger -ne 'T1' -or $report.outcome -ne 'rescued') { $failures += "rescue: trigger $($report.trigger), outcome $($report.outcome), expected T1 and rescued." }
+    if ($report.trigger -ne $expectedTrigger -or $report.outcome -ne 'rescued') { $failures += "rescue: trigger $($report.trigger), outcome $($report.outcome), expected $expectedTrigger and rescued." }
     if ($entries.Count -ne 1 -or $entries[0] -ne $entryId) { $failures += "rescue: set aside [$($entries -join ', ')], expected only $entryId." }
     elseif (-not $report.entries[0].payload -or -not (Test-Path -LiteralPath (Join-Path $folder $report.entries[0].payload))) { $failures += 'rescue: no payload file for the attachment.' }
     if (@($report.suspects | ForEach-Object { $_.modId }) -notcontains 'pdrtest') { $failures += 'rescue: pdrtest is not a suspect.' }

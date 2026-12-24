@@ -2,14 +2,17 @@ package fr.palawi.playerdatarescue.core.incident;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.nbt.NbtIo;
 import fr.palawi.playerdatarescue.core.nbt.NbtValue;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -123,5 +126,24 @@ class IncidentStoreTest {
 
         assertEquals(List.of(), store.prune(PLAYER, 1));
         assertTrue(Files.isDirectory(failed));
+    }
+
+    @Test
+    void anIncidentWhoseReportsAreNotCompleteIsNotListed() throws Exception {
+        Path folder = new IncidentStore(world).create(PLAYER, TIME);
+        Files.createDirectories(folder.resolve("report.txt").resolve("in-the-way"));
+        IncidentRecorder.Context context = new IncidentRecorder.Context(
+                PLAYER,
+                "S1Bot",
+                folder,
+                Instant.parse("2026-11-24T11:00:00Z"),
+                new Incident.Versions("1.20.1", "fabric", "0.20.1", "0.1.0"),
+                List.of());
+
+        assertThrows(
+                IOException.class,
+                () -> IncidentRecorder.recordUnreadable(context, Outcome.RESCUED, new IOException("truncated")));
+
+        assertFalse(Files.exists(folder.resolve("report.json")));
     }
 }

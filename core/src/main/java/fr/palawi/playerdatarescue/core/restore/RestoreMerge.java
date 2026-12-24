@@ -1,6 +1,8 @@
 package fr.palawi.playerdatarescue.core.restore;
 
+import fr.palawi.playerdatarescue.core.data.PlayerData;
 import fr.palawi.playerdatarescue.core.data.Section;
+import fr.palawi.playerdatarescue.core.data.Slots;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.nbt.NbtList;
 import fr.palawi.playerdatarescue.core.nbt.NbtTag;
@@ -30,17 +32,12 @@ import java.util.TreeSet;
  * </ul>
  */
 public final class RestoreMerge {
-    /** Main inventory slots; armour and offhand slots are only used when they are the stack's own slot. */
-    static final int INVENTORY_SLOTS = 36;
-
-    static final int ENDER_SLOTS = 27;
     private static final String INVENTORY = "Inventory";
     private static final String ENDER_ITEMS = "EnderItems";
     private static final String EQUIPMENT = "equipment";
     private static final String RECIPE_BOOK = "recipeBook";
     private static final String ROOT_VEHICLE = "RootVehicle";
     private static final Set<String> EFFECT_KEYS = Set.of("active_effects", "ActiveEffects");
-    private static final Set<String> ATTACHMENT_CONTAINERS = Set.of("ForgeCaps", "neoforge:attachments");
 
     /**
      * One entry to put back: its id, which says what kind of entry it is, the key the result
@@ -70,7 +67,7 @@ public final class RestoreMerge {
             List<String> applied,
             Map<String, String> refused,
             List<Replaced> replaced,
-            Map<String, List<NbtTag>> placed,
+            Map<String, List<Placed>> placed,
             Map<String, List<NbtCompound>> drops) {
 
         public List<NbtCompound> toDrop() {
@@ -83,7 +80,7 @@ public final class RestoreMerge {
     private final List<String> applied = new ArrayList<>();
     private final Map<String, String> refused = new LinkedHashMap<>();
     private final List<Replaced> replaced = new ArrayList<>();
-    private final Map<String, List<NbtTag>> placed = new LinkedHashMap<>();
+    private final Map<String, List<Placed>> placed = new LinkedHashMap<>();
     private final Map<String, List<NbtCompound>> drops = new LinkedHashMap<>();
     /** The keys an earlier entry of this merge replaced: a second entry on the same key is refused. */
     private final Set<String> taken = new HashSet<>();
@@ -99,7 +96,7 @@ public final class RestoreMerge {
      * Merges {@code pieces} into a copy of {@code current}.
      *
      * @param attachmentContainer where this loader keeps attachments: {@code ForgeCaps} on Forge,
-     *     {@code neoforge:attachments} on NeoForge; Fabric has none, so any value
+     *     {@code neoforge:attachments} on NeoForge, {@code fabric:attachments} on Fabric
      */
     public static Result apply(NbtCompound current, List<Piece> pieces, String attachmentContainer) {
         RestoreMerge merge = new RestoreMerge(current.copy(), attachmentContainer);
@@ -126,7 +123,7 @@ public final class RestoreMerge {
                 merge.applied.add(piece.key());
             }
         }
-        Map<String, List<NbtTag>> placed = new LinkedHashMap<>();
+        Map<String, List<Placed>> placed = new LinkedHashMap<>();
         merge.placed.forEach((id, tags) -> placed.put(id, List.copyOf(tags)));
         Map<String, List<NbtCompound>> drops = new LinkedHashMap<>();
         merge.drops.forEach((id, stacks) -> drops.put(id, List.copyOf(stacks)));
@@ -201,7 +198,7 @@ public final class RestoreMerge {
             }
             return Optional.empty();
         }
-        if (ATTACHMENT_CONTAINERS.contains(key)) {
+        if (PlayerData.ATTACHMENT_CONTAINERS.contains(key)) {
             if (!(payload instanceof NbtCompound attachments)) {
                 return Optional.of("the saved section is not a compound");
             }
@@ -233,10 +230,10 @@ public final class RestoreMerge {
         }
         List<String> claims = new ArrayList<>();
         if (EFFECT_KEYS.contains(key)) {
-            elements.forEach(e -> claims.add(effectClaim(effectId(e))));
-        } else if (ATTACHMENT_CONTAINERS.contains(key) && payload instanceof NbtCompound attachments) {
+            elements.forEach(e -> claims.add(effectClaim(PlayerData.effectName(e))));
+        } else if (PlayerData.ATTACHMENT_CONTAINERS.contains(key) && payload instanceof NbtCompound attachments) {
             attachments.keys().forEach(k -> claims.add(keyClaim(key, k)));
-        } else if (!itemsOrEffects && !ATTACHMENT_CONTAINERS.contains(key)) {
+        } else if (!itemsOrEffects && !PlayerData.ATTACHMENT_CONTAINERS.contains(key)) {
             claims.add(keyClaim(null, key));
         }
         return claims.stream().filter(taken::contains).findFirst().map(RestoreMerge::takenReason);
@@ -261,7 +258,7 @@ public final class RestoreMerge {
         }
         NbtList list = list(containerKey);
         Set<Integer> taken = takenSlots(list);
-        int size = containerKey.equals(INVENTORY) ? INVENTORY_SLOTS : ENDER_SLOTS;
+        int size = containerKey.equals(INVENTORY) ? Slots.INVENTORY : Slots.ENDER_CHEST;
         Optional<Integer> own = stack.number("Slot").map(n -> n.byteValue() & 0xff);
         Optional<Integer> slot = own.filter(s -> !taken.contains(s));
         if (slot.isEmpty()) {
@@ -274,7 +271,7 @@ public final class RestoreMerge {
         }
         stack.put("Slot", NbtValue.ofByte((byte) slot.get().intValue()));
         list.add(stack);
-        placed.get(current).add(stack);
+        place((containerKey.equals(INVENTORY) ? "inv." : "ender.") + slot.get(), stack);
         return Optional.empty();
     }
 
@@ -286,7 +283,7 @@ public final class RestoreMerge {
         NbtCompound equipment = compound(null, EQUIPMENT);
         if (!equipment.contains(slot)) {
             equipment.put(slot, stack);
-            placed.get(current).add(stack);
+            place("equip." + slot, stack);
             return Optional.empty();
         }
         stack.remove("Slot");
@@ -301,20 +298,20 @@ public final class RestoreMerge {
         // 1.20.1 stores effects under ActiveEffects with a numeric Id, later versions under
         // active_effects with a string id; the payload's own form says which list it belongs to.
         String key = effect.contains("Id") && !effect.contains("id") ? "ActiveEffects" : "active_effects";
-        String name = effectId(effect);
+        String name = PlayerData.effectName(effect);
         if (!taken.add(effectClaim(name))) {
             return Optional.of(takenReason(effectClaim(name)));
         }
         NbtList effects = list(key);
         for (int i = 0; i < effects.size(); i++) {
-            if (effectId(effects.get(i)).equals(name)) {
+            if (PlayerData.effectName(effects.get(i)).equals(name)) {
                 replaced.add(new Replaced("effect." + name, Section.EFFECTS, Optional.empty(), effects.get(i)));
                 effects.remove(i);
                 break;
             }
         }
         effects.add(effect);
-        placed.get(current).add(effect);
+        place("effect." + name, effect);
         return Optional.empty();
     }
 
@@ -324,18 +321,22 @@ public final class RestoreMerge {
             return Optional.of(takenReason(keyClaim(container, key)));
         }
         NbtCompound target = container == null ? data : compound(null, container);
+        String id = switch (section) {
+            case ATTACHMENTS -> "attachment." + key;
+            case RECIPE_BOOK -> "recipes";
+            default -> "key." + key;
+        };
         NbtTag before = target.get(key);
         if (before != null) {
-            String id = switch (section) {
-                case ATTACHMENTS -> "attachment." + key;
-                case RECIPE_BOOK -> "recipes";
-                default -> "key." + key;
-            };
             replaced.add(new Replaced(id, section, Optional.empty(), before));
         }
         target.put(key, payload);
-        placed.get(current).add(payload);
+        place(id, payload);
         return Optional.empty();
+    }
+
+    private void place(String unitId, NbtTag tag) {
+        placed.get(current).add(new Placed(unitId, tag));
     }
 
     private NbtList list(String key) {
@@ -374,18 +375,5 @@ public final class RestoreMerge {
             }
         }
         return Optional.empty();
-    }
-
-    private static String effectId(NbtTag effect) {
-        if (effect instanceof NbtCompound compound) {
-            Optional<String> name = compound.string("id").or(() -> compound.string("forge:id"));
-            if (name.isPresent()) {
-                return name.get();
-            }
-            return compound.number("Id")
-                    .map(n -> Integer.toString(n.intValue()))
-                    .orElse("unknown");
-        }
-        return "unknown";
     }
 }

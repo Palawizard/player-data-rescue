@@ -23,8 +23,9 @@ public final class PlayerData {
     private static final String EQUIPMENT = "equipment";
     private static final String ROOT_VEHICLE = "RootVehicle";
     private static final String RECIPE_BOOK = "recipeBook";
-    /** The compounds that hold Forge capabilities and NeoForge attachments, by key. */
-    public static final List<String> ATTACHMENT_CONTAINERS = List.of("ForgeCaps", "neoforge:attachments");
+    /** The compounds that hold Forge capabilities, and NeoForge and Fabric API attachments, by key. */
+    public static final List<String> ATTACHMENT_CONTAINERS =
+            List.of("ForgeCaps", "neoforge:attachments", "fabric:attachments");
 
     private final NbtCompound root;
     private final Map<Unit, Container> containers = new LinkedHashMap<>();
@@ -193,7 +194,8 @@ public final class PlayerData {
         return candidate;
     }
 
-    static String effectName(NbtTag effect) {
+    /** The name of a saved effect in its unit id: its id, or its number in the data of 1.20.1. */
+    public static String effectName(NbtTag effect) {
         if (effect instanceof NbtCompound compound) {
             Optional<String> name = compound.string("id").or(() -> compound.string("forge:id"));
             if (name.isPresent()) {
@@ -222,7 +224,7 @@ public final class PlayerData {
     }
 
     /** The namespace of a {@code namespace:path} id; ids without a colon are in {@code minecraft}. */
-    static Optional<String> namespace(String id) {
+    public static Optional<String> namespace(String id) {
         int colon = id.indexOf(':');
         if (colon < 0) {
             return id.matches("[a-z0-9_.-]+") && !id.matches("[0-9]+") ? Optional.of("minecraft") : Optional.empty();
@@ -231,7 +233,7 @@ public final class PlayerData {
     }
 
     /** The namespace of a key written as {@code namespace:path}; plain keys have none. */
-    static Optional<String> keyNamespace(String key) {
+    public static Optional<String> keyNamespace(String key) {
         int colon = key.indexOf(':');
         return colon > 0 ? Optional.of(key.substring(0, colon)) : Optional.empty();
     }

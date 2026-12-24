@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.palawi.playerdatarescue.core.Fixtures;
 import fr.palawi.playerdatarescue.core.data.PlayerData;
+import fr.palawi.playerdatarescue.core.data.Section;
 import fr.palawi.playerdatarescue.core.data.Unit;
+import fr.palawi.playerdatarescue.core.drops.DroppedException;
 import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.incident.Trigger;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
@@ -398,5 +400,19 @@ class RecurringIssuesTest {
                 .map(u -> new RescueResult.SetAside(u, new IllegalStateException("test"), List.of()))
                 .toList();
         return new RescueResult(Trigger.T1, outcome, aside, List.of(), List.of(), new IllegalStateException(), 2);
+    }
+
+    @Test
+    void whatTheGameDropsByItselfDoesNotCount() throws Exception {
+        Unit energy = new Unit(
+                "attachment.pdrtest_removed:energy",
+                Section.ATTACHMENTS,
+                Optional.empty(),
+                Optional.of("pdrtest_removed"),
+                payload);
+        RescueResult dropped = RescueResult.dropped(List.of(
+                new RescueResult.SetAside(energy, new DroppedException("no installed mod reads the key"), List.of())));
+
+        assertEquals(List.of(), RecurringIssues.failures(dropped).orElseThrow());
     }
 }
