@@ -1,6 +1,7 @@
 package fr.palawi.playerdatarescue.core.incident;
 
 import fr.palawi.playerdatarescue.core.attribution.Suspect;
+import fr.palawi.playerdatarescue.core.data.Section;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -30,6 +31,11 @@ public record Incident(
 
     /** Versions of the game, the loader and this mod, for the report header. */
     public record Versions(String minecraft, String loader, String loaderVersion, String mod) {}
+
+    /** The vehicle is all that was set aside, and vehicles cannot be restored (SPEC.md section 7.1). */
+    public boolean onlyVehicle() {
+        return !entries.isEmpty() && entries.stream().allMatch(e -> e.section() == Section.VEHICLE);
+    }
 
     public boolean hasQuarantinedEntries() {
         return entries.stream().anyMatch(e -> e.status() == EntryStatus.QUARANTINED);

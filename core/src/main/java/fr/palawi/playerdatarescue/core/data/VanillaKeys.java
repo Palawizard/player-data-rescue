@@ -9,7 +9,7 @@ import java.util.Set;
  * checked against files saved by those servers (ARCHITECTURE.md, Salvage). Any other key belongs
  * to a mod and is an opaque unit.
  */
-final class VanillaKeys {
+public final class VanillaKeys {
     private static final Set<String> KEYS = Set.of(
             // Entity
             "Air",
@@ -110,7 +110,7 @@ final class VanillaKeys {
 
     private VanillaKeys() {}
 
-    static boolean isKnown(String key) {
+    public static boolean isKnown(String key) {
         return KEYS.contains(key);
     }
 }

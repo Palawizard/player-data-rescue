@@ -40,8 +40,12 @@ public final class IncidentRecorder {
         List<String> payloadNames = new ArrayList<>();
         for (RescueResult.SetAside aside : result.aside()) {
             Unit unit = aside.unit();
-            Optional<String> payload =
-                    IncidentStore.writePayload(context.folder(), unit.id(), unit.payload(), dataVersion, payloadNames);
+            Optional<String> payload = IncidentStore.writePayload(
+                    context.folder(),
+                    unit.id(),
+                    unit.payload(),
+                    aside.dataVersion().or(() -> dataVersion),
+                    payloadNames);
             entries.add(new QuarantineEntry(
                     unit.id(),
                     unit.section(),

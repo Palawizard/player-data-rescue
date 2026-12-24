@@ -23,12 +23,18 @@ public final class Reports {
     public static String summary(Incident incident) {
         return switch (incident.outcome()) {
             case RESCUED ->
-                incident.entries().isEmpty()
-                        ? incident.playerName() + "'s saved data failed to load. The broken values were reset and "
-                                + incident.playerName() + " joined with everything else."
-                        : incident.playerName() + "'s saved data failed to load. "
+                incident.trigger() == Trigger.T4
+                        ? "The game could not load part of " + incident.playerName()
+                                + "'s saved data and would have deleted it. "
                                 + count(incident.entries().size()) + " set aside, and " + incident.playerName()
-                                + " joined with everything else.";
+                                + " joined with everything else."
+                        : incident.entries().isEmpty()
+                                ? incident.playerName()
+                                        + "'s saved data failed to load. The broken values were reset and "
+                                        + incident.playerName() + " joined with everything else."
+                                : incident.playerName() + "'s saved data failed to load. "
+                                        + count(incident.entries().size()) + " set aside, and " + incident.playerName()
+                                        + " joined with everything else.";
             case MINIMAL_PROFILE ->
                 incident.playerName()
                         + " could not join even with the broken parts set aside, so they joined with only their position,"
@@ -159,11 +165,13 @@ public final class Reports {
                                 + " <entry>. The data from before the restore is in original/.";
             case UNREADABLE_FILE -> "if the player needs their old data, ask for help with the files in original/.";
             default ->
-                mod == null
-                        ? "once the cause is fixed, run " + restore + "."
-                        : notInstalled
-                                ? "reinstall " + mod + ", then run " + restore + "."
-                                : "update or report " + mod + ", then run " + restore + ".";
+                incident.onlyVehicle()
+                        ? "vehicles cannot be restored; the saved vehicle is kept in quarantine/ and original/."
+                        : mod == null
+                                ? "once the cause is fixed, run " + restore + "."
+                                : notInstalled
+                                        ? "reinstall " + mod + ", then run " + restore + "."
+                                        : "update or report " + mod + ", then run " + restore + ".";
         };
     }
 

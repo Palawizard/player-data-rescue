@@ -222,7 +222,7 @@ public final class PlayerData {
     }
 
     /** The namespace of a {@code namespace:path} id; ids without a colon are in {@code minecraft}. */
-    static Optional<String> namespace(String id) {
+    public static Optional<String> namespace(String id) {
         int colon = id.indexOf(':');
         if (colon < 0) {
             return id.matches("[a-z0-9_.-]+") && !id.matches("[0-9]+") ? Optional.of("minecraft") : Optional.empty();
@@ -231,7 +231,7 @@ public final class PlayerData {
     }
 
     /** The namespace of a key written as {@code namespace:path}; plain keys have none. */
-    static Optional<String> keyNamespace(String key) {
+    public static Optional<String> keyNamespace(String key) {
         int colon = key.indexOf(':');
         return colon > 0 ? Optional.of(key.substring(0, colon)) : Optional.empty();
     }
