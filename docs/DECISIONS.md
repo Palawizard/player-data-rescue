@@ -280,7 +280,7 @@ Options considered:
 
 - Hook each decoder and catch the entry before it is discarded, as the first SPEC planned. The hooks differ for each kind of entry, version and loader, they run for every stack of every chunk and not only for players, and most of these methods do not know which player or slot they decode for.
 - Split and decode the saved data a second time at every join. It needs no hook, but it doubles the decoding work on the normal path, which has to stay under 1 ms (S12).
-- Trust the namespace alone for a capability or a `mod:key`. A mod may write keys under a namespace that is not its id, and the mod would then set aside data that loads fine, at every join. The mod therefore asks the game to save the player to memory and only counts a key that is not written back. The answer is remembered until the server stops.
+- Trust the namespace alone for a capability or a `mod:key`. A mod may write keys under a namespace that is not its id, and the mod would then set aside data that loads fine, at every join. The mod therefore asks the game to save the player to memory and only counts a key that is not written back. The answer is remembered as long as the process runs.
 
 Why: the game's read stays the only thing that loads a player (ADR-PDR-001), so a player with valid data gets exactly what vanilla gives, and a wrong guess of the first check costs a second look and nothing else.
 

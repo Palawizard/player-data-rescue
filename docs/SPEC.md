@@ -29,17 +29,19 @@ The entries T4 covers:
 | Entry | Dropped when |
 |---|---|
 | A stack in an inventory, equipment or ender chest slot | the game's decoder gives nothing for it (unknown item id, or data it refuses), and the slot is empty once the player is loaded |
-| A stack that holds other items (shulker box, bundle, a mod's bag that keeps its content in the stack) | the game keeps the stack but loses an item inside it, because that item's id is unknown. The whole stack is set aside with all its content, and what the game kept of it leaves the slot. On 1.20.1 the game leaves the content of a carried container as it is, so nothing is lost and nothing is set aside |
+| A stack that holds other items (shulker box, bundle, a mod's bag that keeps its content in the stack) | the game keeps the stack but loses an item inside it, because that item's id is unknown or its data is refused. The whole stack is set aside with all its content, and what the game kept of it leaves the slot. On 1.20.1 the game leaves the content of a carried container as it is, so nothing is lost and nothing is set aside |
 | An effect | the game's decoder gives nothing for it |
 | The vehicle | its entity type is unknown |
 | A NeoForge attachment | its type is unknown, or its reader throws |
-| A Forge capability (a key of `ForgeCaps`), or a top-level key written as `mod:key` | no installed mod has that id, and the game would not write the key back at the next save |
+| A Forge capability (a key of `ForgeCaps`), a Fabric API attachment (a key of `fabric:attachments`), or a top-level key written as `mod:key` | no installed mod has that id, and the game would not write the key back at the next save |
 
 Left out, because the entry is not lost or cannot be told apart:
 
 - Slots outside the ones vanilla has. A mod that adds slots loads them itself.
 - A stack that stays in its slot but loses something other than an item, for example an enchantment of a removed mod. Setting it aside would take a usable item from the player.
 - A top-level key without a namespace, since nothing says which mod it belongs to.
+- A Fabric API attachment of an installed mod whose data that mod can no longer read. Fabric API skips it with a warning in the log.
+- A stack that lost an item inside it and that something moved out of its slot before the check. It stays where it is, and the log gives its saved data.
 - A passenger of an unknown type on a vehicle whose own type is known.
 - On 1.20.1 without Forge, effects are saved as numbers. When a mod is removed, its number may belong to another effect, which the game then gives. Only a number that belongs to no effect is a drop.
 
@@ -68,8 +70,10 @@ A player is rescued at most once per join attempt.
 T4 does not fail the join, so there is nothing to retry. The mod looks for dropped entries right after the game's own read, in memory. When it finds some and P is in the world, and before any save of P:
 
 1. Backup, as in step 1. If the copy fails, nothing is changed and vanilla's outcome stands, with an error in the log.
-2. Each dropped entry becomes a quarantine entry with its original data. A stack the game kept in part leaves its slot.
+2. Each dropped entry becomes a quarantine entry with its original data. Once the incident is written, a stack the game kept in part leaves its slot.
 3. Persist, report and notify, as in steps 5 to 7. The incident has the trigger T4 and the outcome `rescued`.
+
+When the incident cannot be written, nothing of P changes and the log gives the data of each dropped entry. An entry whose check fails is logged with its data too, and does not stop the check of the others.
 
 Entries dropped from the data a T1 or T3 rescue placed go into the incident of that rescue. After a T2, they get an incident of their own next to the one of the unreadable file.
 
@@ -184,9 +188,10 @@ Decided on 2026-11-24 (ADR-PDR-013): a restore always goes through the game's ow
 - Where the join ends decides each entry. An entry's payload is restorable from one place at a time, so no restore brings the same items back twice.
   - P is in the world without a rescue: each entry becomes `restored`, and restoring it again does nothing. Queuing the same entry twice before the join restores it once.
   - P is in the world after a rescue of that join: an entry the rescue set aside again, or every entry when P did not join with the salvaged data, becomes `set_aside_again`, with the new incident in its reason. It is restored from that incident, and never queued again from this one. The other entries become `restored`.
+  - P is in the world, but the game dropped the entry again and it could not be set aside, or the check for dropped entries failed: the entry becomes `restore_failed` with the reason, and can be queued again. When only the check failed, the reason says to look at what P has first.
   - P is not in the world (the failure is not data-related, the rescue is off or did not run): P's data is put back as it was before the restore, the half-placed player is removed without a save, and each entry becomes `restore_failed`. It can be queued again. The values the backup incident kept as replaced are in P's data again, so they become `restored` there.
   - The join never reports its result (the server stops, or P leaves between the read and the placement): the next join of P settles it. If P's file is still the one from before the restore, the entries are queued again and the replaced values of the backup become `restored`; otherwise the data holds the entries, and they become `restored`.
-- Stacks that drop at P's feet are not part of the data, so they drop whenever P gets in, even after a rescue or at a later join. A stack the game cannot read is logged with its data and not dropped.
+- Stacks that drop at P's feet are not part of the data, so they drop whenever P gets in, even after a rescue or at a later join. They go through the game's data fixes from the version they were saved with. A stack the game cannot read is logged with its data and not dropped: an entry whose stacks all fail this way becomes `restore_failed`, any other such stack is tried again at P's next join.
 - An entry that cannot go back (missing payload, another data version, a section with an element that is not a stack or an effect) becomes `restore_failed` with the reason and keeps its payload; vehicles are refused by the command already. When no entry of a join goes into the data, no backup incident is made.
 - Naming a dismissed entry in `restore` sets it aside again (`quarantined`) before it is queued, so retention keeps its incident.
 
@@ -221,13 +226,13 @@ Each scenario maps to automated tests: fixture tests, or the production-JAR smok
 | S9 | Dedicated server with the mod, client without it. | Any scenario. | The client connects normally. Messages use vanilla text components only. |
 | S10 | The mod is removed after incidents were recorded. | The world loads. | The world loads normally, and the `playerdatarescue/` folder is ignored. |
 | S11 | The test mod throws on every placement, whatever the data. | P joins twice. | Both joins end with the vanilla disconnect. One incident and one diagnosis report are written, saying the data is not the cause and naming the test mod. The second join does not retry a rescue. Nothing loops or crashes. |
-| S12 | Valid player data. | P joins. | No incident and no file written. The extra work on the normal path is under 1 ms. |
+| S12 | Valid player data, with items, effects and a filled shulker box. | P joins. | No incident and no file written. The extra work on the normal path is under 1 ms (median of three joins). |
 | S13 | The test mod saves an attachment it cannot read back. | P joins and leaves four times. | Every join creates an incident. From the third consecutive failure the key becomes a recurring issue: one record, created at the third join with a counter of 3, and at 4 after the fourth; operators get the recurring notice once. |
 | S14 | S13, then the test mod is switched to a fixed behaviour. | P joins. | The attachment loads, and the recurring record is closed automatically. |
 | S15 | The test mod's placement fails only when P's saved data holds its attachment (a data-related T3). | P joins with the vanilla client. | P joins with the minimal profile on the same connection, the client stays connected and moves its player. One incident: T3, minimal profile, the attachment set aside with the other sections, the test mod as suspect. |
 | S16 | S15, then the test mod's placement accepts the attachment again. | An operator runs `restore` for the whole inventory twice, and P joins after each. | The stacks come back once, in their slots, and the second restore says the entry is already restored. The data before the restore is backed up in a new incident. |
 | S17 | P has a shulker box in slot 17 that holds an item from mod X and a vanilla item, and X is removed. | P joins. | 1.21.1 and 26.3: slot 17 is empty, and the shulker box is quarantined with both items, with the suspect X (not installed). 1.20.1: the shulker box stays in its slot with its content unchanged, and there is no entry for it. |
-| S18 | P's data holds a capability, an attachment or a `mod:key` of mod X, and X is removed. | P joins. | That key is quarantined with the suspect X (not installed). Everything else stays. |
+| S18 | P's data holds a capability, an attachment (NeoForge or Fabric API) or a `mod:key` of mod X, and X is removed. | P joins. | That key is quarantined with the suspect X (not installed). Everything else stays. |
 
 ## Glossary
 

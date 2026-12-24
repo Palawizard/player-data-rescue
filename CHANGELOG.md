@@ -6,12 +6,17 @@ All notable changes to Player Data Rescue are listed here. The format follows [K
 
 ### Added
 
-- What the game deletes without an error is now set aside too, with its own report: an item, an effect or a vehicle whose mod is gone, a container that lost an item of a removed mod (1.21.1 and 26.3), data of a removed mod, and on NeoForge an attachment that fails to load. Once the mod is back, `/pdrescue restore` returns them; vehicles still cannot be restored.
+- What the game deletes without an error is now set aside too, with its own report: an item, an effect or a vehicle whose mod is gone, a container that lost an item of a removed mod (1.21.1 and 26.3), data of a removed mod (Forge capabilities, Fabric API attachments and `mod:key` entries), and on NeoForge an attachment that fails to load. Once the mod is back, `/pdrescue restore` returns them; vehicles still cannot be restored.
 - A message of its own for a player whose vehicle could not be loaded.
 
 ### Changed
 
 - Restoring an item whose mod is still missing sets it aside again in a new incident instead of losing it.
+
+### Fixed
+
+- A restored stack that had to drop at the player's feet kept a wrong count when it was saved by an older Minecraft version. It now goes through the game's own data fixes.
+- A restored stack that the game cannot read was marked as restored and lost. The restore now fails and can be tried again.
 
 ## [0.1.0] - 2026-12-07
 
