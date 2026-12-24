@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -42,8 +43,8 @@ public final class RestoreJoin {
     /**
      * A stack to drop at the player's feet.
      *
-     * @param entry the entry it belongs to; null when another part of that entry is in the data,
-     *     or when an earlier join settled it
+     * @param entry the entry it belongs to when this drop decides its status; null when another part
+     *     of that entry is in the data, or when an earlier join settled it
      */
     public record Drop(RestoreQueue.Item entry, RestorePending.Loose loose) {}
 
@@ -132,7 +133,7 @@ public final class RestoreJoin {
         List<RestorePending.Loose> carry = new ArrayList<>(pending.get().carry());
         for (RestorePending.Item item : pending.get().items()) {
             Restorer.mark(root, player, item.entry(), EntryStatus.RESTORED, null);
-            carry.addAll(item.drops());
+            item.drops().forEach(loose -> carry.add(loose.of(item.entry())));
         }
         pending.get().settled(carry).write(root, player);
     }
@@ -287,7 +288,7 @@ public final class RestoreJoin {
                     continue;
                 }
             }
-            item.drops().forEach(loose -> drops.add(new Drop(inData ? null : item.entry(), loose)));
+            item.drops().forEach(loose -> drops.add(new Drop(inData ? null : item.entry(), loose.of(item.entry()))));
             String partly = missing.isEmpty() ? null : "part of it may be missing: " + reasons(missing);
             if (aside) {
                 String reason = "it was set aside again in incident " + end.incident();
@@ -335,18 +336,19 @@ public final class RestoreJoin {
                     "the game could not read it, so it was not dropped");
         }
         Set<RestoreQueue.Item> unsure = refused.stream()
-                .map(Drop::entry)
-                .filter(entry -> entry != null && !failed.contains(entry))
+                .flatMap(drop -> drop.loose().entry().stream())
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         for (RestoreQueue.Item entry : unsure) {
-            Restorer.mark(
+            Restorer.note(
                     root,
                     player,
                     entry,
-                    EntryStatus.RESTORED,
-                    "another mod stopped or replaced its drop at the player's feet; check that the player got it");
+                    "another mod stopped or replaced a drop of it at the player's feet; check that the player got it");
         }
-        long notGiven = unsure.stream()
+        long notGiven = refused.stream()
+                .map(Drop::entry)
+                .filter(Objects::nonNull)
+                .distinct()
                 .filter(entry -> count(unread, entry) + count(refused, entry) == count(delivery.drops(), entry))
                 .count();
         Optional<RestorePending> pending = RestorePending.read(root, player);

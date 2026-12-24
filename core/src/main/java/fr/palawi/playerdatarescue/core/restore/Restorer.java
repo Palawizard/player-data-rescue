@@ -119,6 +119,23 @@ public final class Restorer {
         }
     }
 
+    /** Adds {@code note} to the reason of one entry and keeps its status. */
+    static void note(Path root, UUID player, RestoreQueue.Item item, String note) throws IOException {
+        if (!isIncidentName(item.incident())
+                || !Files.isRegularFile(
+                        root.resolve(player.toString()).resolve(item.incident()).resolve("report.json"))) {
+            return;
+        }
+        for (IncidentFiles.Entry entry : chosen(root, player, item.incident(), "all", status -> true)) {
+            if (entry.id().equals(item.entry())) {
+                String reason = entry.statusReason()
+                        .map(before -> before.contains(note) ? before : before + "; " + note)
+                        .orElse(note);
+                mark(root, player, item, entry.status(), reason);
+            }
+        }
+    }
+
     private static List<IncidentFiles.Entry> chosen(
             Path root, UUID player, String incident, String entry, Predicate<EntryStatus> forAll) throws IOException {
         IncidentFiles.Summary summary = IncidentFiles.read(incidentFolder(root, player, incident));

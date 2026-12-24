@@ -30,8 +30,20 @@ public record RestorePending(String backup, String originalSha, List<Item> items
     /** One entry in the data: the tags it put there, and its stacks with no free slot. */
     public record Item(RestoreQueue.Item entry, List<Placed> placed, List<Loose> drops) {}
 
-    /** A stack that is not in the data, so the game's data fixes never see it. */
-    public record Loose(NbtCompound stack, Optional<Integer> dataVersion) {}
+    /**
+     * A stack that is not in the data, so the game's data fixes never see it.
+     *
+     * @param entry the entry it comes from, once the record of that entry is settled
+     */
+    public record Loose(NbtCompound stack, Optional<Integer> dataVersion, Optional<RestoreQueue.Item> entry) {
+        public Loose(NbtCompound stack, Optional<Integer> dataVersion) {
+            this(stack, dataVersion, Optional.empty());
+        }
+
+        Loose of(RestoreQueue.Item item) {
+            return new Loose(stack, dataVersion, Optional.of(item));
+        }
+    }
 
     public static Path file(Path root, UUID player) {
         return root.resolve(player.toString()).resolve(FILE_NAME);
@@ -109,6 +121,10 @@ public record RestorePending(String backup, String originalSha, List<Item> items
         for (Loose loose : stacks) {
             NbtCompound wrapped = new NbtCompound().put("stack", loose.stack().copy());
             loose.dataVersion().ifPresent(version -> wrapped.put("dataVersion", NbtValue.ofInt(version)));
+            loose.entry().ifPresent(item -> {
+                wrapped.put("incident", NbtValue.ofString(item.incident()));
+                wrapped.put("entry", NbtValue.ofString(item.entry()));
+            });
             list.add(wrapped);
         }
         return list;
@@ -124,7 +140,12 @@ public record RestorePending(String backup, String originalSha, List<Item> items
             NbtCompound wrapped = (NbtCompound) element;
             // 0.1.0 wrote the bare stack.
             stacks.add(wrapped.compound("stack")
-                    .map(stack -> new Loose(stack, wrapped.number("dataVersion").map(Number::intValue)))
+                    .map(stack -> new Loose(
+                            stack,
+                            wrapped.number("dataVersion").map(Number::intValue),
+                            wrapped.string("incident")
+                                    .flatMap(incident -> wrapped.string("entry")
+                                            .map(entry -> new RestoreQueue.Item(incident, entry)))))
                     .orElseGet(() -> new Loose(wrapped, Optional.empty())));
         }
         return stacks;

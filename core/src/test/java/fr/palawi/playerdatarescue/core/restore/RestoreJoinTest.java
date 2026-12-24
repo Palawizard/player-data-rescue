@@ -440,7 +440,7 @@ class RestoreJoinTest {
 
             assertEquals(1, restored);
             assertEquals(EntryStatus.RESTORED, bench.status(incident));
-            assertEquals(List.of(loose("removed:x")), carry());
+            assertEquals(List.of(loose("removed:x").of(new RestoreQueue.Item(incident, "inv.17"))), carry());
         }
     }
 
@@ -452,7 +452,7 @@ class RestoreJoinTest {
         assertEquals(1, RestoreJoin.delivered(bench.root, PLAYER, delivery, delivery.drops(), List.of()));
 
         assertEquals(EntryStatus.RESTORED, bench.status(incident));
-        assertEquals(List.of(loose("removed:x")), carry());
+        assertEquals(List.of(loose("removed:x").of(new RestoreQueue.Item(incident, "inv.17"))), carry());
     }
 
     @Test
@@ -504,5 +504,45 @@ class RestoreJoinTest {
         assertTrue(bench.entry(incident).statusReason().orElseThrow().contains("check that the player got it"));
         assertEquals(0, bench.restored);
         assertEquals(List.of(), carry());
+    }
+
+    /** The entry has another part in the data, so the drop does not decide its status. */
+    @Test
+    void aStoppedDropIsAddedToTheStatusOfAnEntryPartlyInTheData() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3))), loose("minecraft:brick"));
+
+        bench.endWithRefusedDrops();
+
+        assertEquals(EntryStatus.RESTORED, bench.status(incident));
+        assertEquals(1, bench.restored);
+        assertTrue(bench.entry(incident).statusReason().orElseThrow().contains("check that the player got it"));
+    }
+
+    @Test
+    void aStoppedDropOfAnEntryAnEarlierJoinSettledIsAddedToItsStatus() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3))), loose("minecraft:brick"));
+        RestoreJoin.recover(bench.root, PLAYER, "the data was written since");
+
+        bench.endWithRefusedDrops();
+
+        assertEquals(EntryStatus.RESTORED, bench.status(incident));
+        assertTrue(bench.entry(incident).statusReason().orElseThrow().contains("check that the player got it"));
+        assertEquals(List.of(), carry());
+    }
+
+    @Test
+    void aStoppedDropLeavesAnEntrySetAsideAgainInItsNewIncident() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3))), loose("minecraft:brick"));
+        RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(
+                bench.root,
+                PLAYER,
+                RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(RestoreBench.stackUnit(brick(3)))));
+
+        RestoreJoin.delivered(bench.root, PLAYER, delivery, List.of(), delivery.drops());
+
+        assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
+        String reason = bench.entry(incident).statusReason().orElseThrow();
+        assertTrue(reason.contains("set aside again in incident 20261125-090000"), reason);
+        assertTrue(reason.contains("check that the player got it"), reason);
     }
 }
