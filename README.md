@@ -30,6 +30,7 @@ A save truncated after a crash fails differently. On 1.20.1 the player starts fr
 - Loads the player data section by section and inventories slot by slot, sets aside each part that fails with its error, and lets the player in with the rest.
 - Falls back to the previous save (`<uuid>.dat_old`) when the file is truncated or corrupted. On 1.21.1 and 26.3 the game already does this, and the mod keeps both files and reports it.
 - Writes a plain-text and a JSON report that list what was set aside and the mods that most likely caused it, and tells online operators.
+- Finds what the game itself deletes without an error when a mod is gone (an item, an item inside a shulker box, an effect, a vehicle, a mod's own data) and sets it aside before the next save.
 - Restores the set-aside parts later with a command, for example once the missing mod is back. A restore never gives an item twice. A vehicle cannot be restored yet: its data stays in the rescue folder.
 - When the failure does not come from the saved data (a mod that fails on every login, even for a new player), it rescues nothing: the player is refused as before, and a diagnosis report names the likely mod.
 - A part set aside at every join becomes one recurring issue, reported to operators once per server start and closed by itself once the part loads again.
@@ -38,7 +39,7 @@ Server-side only: clients do not need it, and it also works in singleplayer. It 
 
 ## What it does not do
 
-- Some entries are dropped by the game itself without any error: an item or an effect whose mod is gone, a vehicle of an entity type that no longer exists, and on NeoForge an attachment that fails to decode. The player joins and the entry is lost. Version 0.1.0 does not see these entries yet; catching them is planned for a later version.
+- It does not notice an item that stays in its slot but loses something other than an item, such as an enchantment of a removed mod, and it does not check the slots that other mods add.
 - It does not repair chunks, entities or block entities, and it does not fix the other mod's bug. It keeps the player's data safe until that mod is fixed or removed.
 - It does not repair a corrupted file byte by byte. It only falls back to `<uuid>.dat_old`.
 
