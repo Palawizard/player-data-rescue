@@ -182,7 +182,7 @@ The core splits the saved tag into units (`PlayerData`), whatever the loader: Fo
 
 ## Performance and safety
 
-- On the normal path the mod runs, with no IO and no reflection: the return hook of the login handler, on 1.20.1 the read hook of `PlayerDataStorage#load`, the packet hold (a hold and a release around the placement call, and a release in the return hook), and the look at the loaded player for silent drops. Their measured cost is in [TESTING.md](TESTING.md), Normal path cost. Each packet the server sends also costs, when nothing is held, a callback object and one volatile read. On 1.21.1, every `ItemStack.parse` of the server also makes one small wrapper around its error handler (`ItemStackMixin`), which does nothing outside the load of a player.
+- On the normal path the mod runs, with no IO and no reflection: the return hook of the login handler, on 1.20.1 the read hook of `PlayerDataStorage#load`, the packet hold (a hold and a release around the placement call, and a release in the return hook), and the look at the loaded player for silent drops. Their measured cost is in [TESTING.md](TESTING.md), Normal path cost. Each packet the server sends also costs, when nothing is held, a callback object and one volatile read. On 1.21.1, every `ItemStack.parse` of the server also makes one small wrapper around its error handler (`ItemStackMixin`), which adds one to a counter when the game reports a stack it could not read.
 - Restore is limited to operators and the console.
 - The mod only runs the game's own decoders on quarantined data, never anything else.
 - A single entry's payload is capped at 2 MiB. Larger units are recorded as "too large" and kept in `original/` only.
