@@ -268,6 +268,22 @@ Options considered:
 
 Why: the incident is the place that holds a backup, a report and restorable entries, and the rule of this mod is to never delete player data without a verified backup. Keeping it at every join means a record can be wrong, missing or closed without any loss. Retention (SPEC.md section 6) keeps incidents that still have a restorable entry, so a mod that keeps failing makes one small incident per join until an operator dismisses its entries.
 
+## ADR-PDR-015: Silent drops are found after the game's read, not prevented
+
+Status: Accepted (2026-12-24).
+
+For trigger T4, the mod lets the game load the player as it always does, then looks for what is missing (SPEC.md section 2, Silent drops). Right after the read, a check in memory decides whether something may be missing: an empty slot that the data fills, a problem the game reported while it decoded, fewer effects than saved, an unknown vehicle type, a key of a mod that is not installed. Only then, once the player is in the world, does the mod split the saved data into units and ask the game's own decoder about each one. A unit counts as dropped when that decoder refuses it, never because the mod knows its format.
+
+Decided by the maintainer on 2026-12-24: a stack that loses an item inside it is set aside whole, and the data of a removed mod on Forge and Fabric is covered.
+
+Options considered:
+
+- Hook each decoder and catch the entry before it is discarded, as the first SPEC planned. The hooks differ for each kind of entry, version and loader, they run for every stack of every chunk and not only for players, and most of these methods do not know which player or slot they decode for.
+- Split and decode the saved data a second time at every join. It needs no hook, but it doubles the decoding work on the normal path, which has to stay under 1 ms (S12).
+- Trust the namespace alone for a capability or a `mod:key`. A mod may write keys under a namespace that is not its id, and the mod would then set aside data that loads fine, at every join. The mod therefore asks the game to save the player to memory and only counts a key that is not written back. The answer is remembered until the server stops.
+
+Why: the game's read stays the only thing that loads a player (ADR-PDR-001), so a player with valid data gets exactly what vanilla gives, and a wrong guess of the first check costs a second look and nothing else.
+
 ## ADR-011: Releases go to GitHub and CurseForge only
 
 Status: Accepted (2026-12-16). Amends ADR-007 and ADR-008.

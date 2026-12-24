@@ -18,9 +18,30 @@ Both sources are handled. In every flow below, the *source file* is whichever ap
 | T1 | Reading or decoding the player data throws while the player is loaded or placed. | Disconnect with "Invalid player data". The log shows `Couldn't place player in world`. |
 | T2 | The source file exists and is not empty, but cannot be parsed (truncated or corrupted gzip or NBT). | Depends on the version. The player may be created fresh, and the next save overwrites the original. |
 | T3 | Code that runs during placement throws because of the player's data, for example a mod reacting to one of its attachments on login. | Same as T1. |
-| T4 (later release) | The data holds an entry that the game drops without any error: an item or an effect with an unknown id, a vehicle of an unknown entity type, or, on NeoForge, an attachment that fails to decode. | The player joins. The entry is lost at the next save, and nobody is told. |
+| T4 | The data holds an entry that the game drops while it loads the player, without failing the join (§2, Silent drops). | The player joins. The entry is lost at the next save, and nobody in the game is told. |
 
-T1 to T3 are handled from the first release. T4 is planned for a later milestone (it needs its own hooks, before the game discards each entry), so until then the mod does not see these entries. What vanilla does with each of them is recorded per band in [ARCHITECTURE.md](ARCHITECTURE.md).
+T1 to T3 are handled since 0.1.0, T4 since 0.2.0. What vanilla does in each case is recorded per band in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+### Silent drops
+
+The entries T4 covers:
+
+| Entry | Dropped when |
+|---|---|
+| A stack in an inventory, equipment or ender chest slot | the game's decoder gives nothing for it (unknown item id, or data it refuses), and the slot is empty once the player is loaded |
+| A stack that holds other items (shulker box, bundle, a mod's bag that keeps its content in the stack) | the game keeps the stack but loses an item inside it, because that item's id is unknown. The whole stack is set aside with all its content, and what the game kept of it leaves the slot. On 1.20.1 the game leaves the content of a carried container as it is, so nothing is lost and nothing is set aside |
+| An effect | the game's decoder gives nothing for it |
+| The vehicle | its entity type is unknown |
+| A NeoForge attachment | its type is unknown, or its reader throws |
+| A Forge capability (a key of `ForgeCaps`), or a top-level key written as `mod:key` | no installed mod has that id, and the game would not write the key back at the next save |
+
+Left out, because the entry is not lost or cannot be told apart:
+
+- Slots outside the ones vanilla has. A mod that adds slots loads them itself.
+- A stack that stays in its slot but loses something other than an item, for example an enchantment of a removed mod. Setting it aside would take a usable item from the player.
+- A top-level key without a namespace, since nothing says which mod it belongs to.
+- A passenger of an unknown type on a vehicle whose own type is known.
+- On 1.20.1 without Forge, effects are saved as numbers. When a mod is removed, its number may belong to another effect, which the game then gives. Only a number that belongs to no effect is a drop.
 
 ### Failures that do not come from the data
 
@@ -32,7 +53,7 @@ Some "Invalid player data" errors happen with any data, even for a brand new pla
 
 ## 3. Rescue flow
 
-When T1, T2 or T3 occurs for player P:
+When T1, T2 or T3 occurs for player P (T4 is described after the steps):
 
 1. Backup. Copy the source file and its `_old` counterpart, unchanged, into the *incident* folder. If the copy fails, stop and fall back to vanilla behaviour, with an error in the log. The mod never continues without a backup.
 2. Parse. Read the raw NBT root. If parsing fails (T2), try the `_old` file. If both fail, P starts as a new player, and the incident records "unreadable file".
@@ -43,6 +64,14 @@ When T1, T2 or T3 occurs for player P:
 7. Notify, if enabled (§8). P sees "Some of your saved data could not be loaded and was set aside. An admin can restore it." Online operators see the player, the number of quarantined parts, the suspects and a clickable `/pdrescue show` command.
 
 A player is rescued at most once per join attempt.
+
+T4 does not fail the join, so there is nothing to retry. The mod looks for dropped entries right after the game's own read, in memory. When it finds some and P is in the world, and before any save of P:
+
+1. Backup, as in step 1. If the copy fails, nothing is changed and vanilla's outcome stands, with an error in the log.
+2. Each dropped entry becomes a quarantine entry with its original data. A stack the game kept in part leaves its slot.
+3. Persist, report and notify, as in steps 5 to 7. The incident has the trigger T4 and the outcome `rescued`.
+
+Entries dropped from the data a T1 or T3 rescue placed go into the incident of that rescue. After a T2, they get an incident of their own next to the one of the unreadable file.
 
 ## 4. Salvage model
 
@@ -66,7 +95,7 @@ A failing unit (a slot, an effect, an attachment key or a whole section) becomes
 - `id`: short and stable, for example `inv.17`, `ender.3`, `effect.examplemod:poison_cloud`, `attachment.examplemod:mana`.
 - `section`, and `slot` when relevant.
 - `raw`: the original NBT of the unit, as SNBT and as binary NBT.
-- `error`: exception class, message, the first 15 stack frames and the "Caused by" chain.
+- `error`: exception class, message, the first 15 stack frames and the "Caused by" chain. An entry the game dropped without an exception (T4) has the reason the game gave, and no frames.
 - `suspects`: a list of `{ modId, reason, confidence }` (§5).
 - `status`: `quarantined`, `restored`, `dismissed` or `restore_failed`.
 
@@ -149,7 +178,7 @@ Decided on 2026-11-24 (ADR-PDR-013): a restore always goes through the game's ow
 - Inventory and ender chest entries go back into their original slot if it is empty, otherwise into the first free slot of the same container, otherwise they drop at P's feet with no pickup delay once P is in the world, and the drop is logged.
 - Effects come back with their saved remaining duration.
 - Attachments, mod keys, effects and the recipe book replace what P has under the same key. The value they replace is kept as a quarantine entry of the backup incident, so it can be restored in turn. Entries are never merged, and two queued entries on the same key do not go back at the same join: the second becomes `restore_failed` and can be queued again after that join.
-- Vehicles cannot be restored in v1. The payload is kept for manual recovery.
+- Vehicles cannot be restored in v1. The payload is kept for manual recovery. When the vehicle is all an incident set aside, the message to P and the next step of the report say so instead of promising a restore.
 - An entry saved with another data version than P's current data is refused, since the game would read it with the wrong data fixes.
 - The entries on their way into the data are recorded in `<world>/playerdatarescue/<uuid>/restore-pending.dat` before the data changes, with a hash of P's file as it was. Until the join's result settles them, they are neither queued nor dismissed again.
 - Where the join ends decides each entry. An entry's payload is restorable from one place at a time, so no restore brings the same items back twice.
@@ -179,8 +208,6 @@ Decided on 2026-11-24 (ADR-PDR-013): a restore always goes through the game's ow
 
 Each scenario maps to automated tests: fixture tests, or the production-JAR smoke test with the dev-only test mod (see [TESTING.md](TESTING.md)).
 
-S1, S3, S4 and S7, and S2, S13 and S14 on NeoForge, depend on T4. They are checked in the T4 milestone. Until then, the smoke test checks the vanilla outcome of these scenarios instead (the player joins and the entry is lost).
-
 | Id | Given | When | Then |
 |---|---|---|---|
 | S1 | P has an item from mod X in slot 17, and X is removed. | P joins. | P joins with every other slot intact. Slot 17 is quarantined with the suspect X (not installed). The original files are backed up and a report is written. |
@@ -189,7 +216,7 @@ S1, S3, S4 and S7, and S2, S13 and S14 on NeoForge, depend on T4. They are check
 | S4 | P logged out riding an entity type that no longer exists. | P joins. | P is placed at the stored position, not mounted. The vehicle section is quarantined. |
 | S5 | `<uuid>.dat` is truncated and `.dat_old` is valid. | P joins. | P joins with the `.dat_old` data. Both originals are backed up. The trigger is T2. |
 | S6 | Both files are unreadable. | P joins. | P joins as a new player. The originals are kept and the report says "unreadable file". |
-| S7 | S1 happened, then X is reinstalled. | An operator runs `restore all`. | The slot 17 item comes back once. A second `restore all` changes nothing. |
+| S7 | S1 happened, then X is reinstalled. | An operator runs `restore all`. | The slot 17 item comes back once. A second `restore all` changes nothing. A `restore all` before X is back sets the item aside again in a new incident. |
 | S8 | Singleplayer world whose host data has S2's broken attachment (Forge or Fabric). | The world opens. | Same as S2, with copies of the host data in `original/` (`level.dat` and `level.dat_old` on 1.20.1 and 1.21.1, the player file and its `.dat_old` on 26.3). |
 | S9 | Dedicated server with the mod, client without it. | Any scenario. | The client connects normally. Messages use vanilla text components only. |
 | S10 | The mod is removed after incidents were recorded. | The world loads. | The world loads normally, and the `playerdatarescue/` folder is ignored. |
@@ -199,12 +226,15 @@ S1, S3, S4 and S7, and S2, S13 and S14 on NeoForge, depend on T4. They are check
 | S14 | S13, then the test mod is switched to a fixed behaviour. | P joins. | The attachment loads, and the recurring record is closed automatically. |
 | S15 | The test mod's placement fails only when P's saved data holds its attachment (a data-related T3). | P joins with the vanilla client. | P joins with the minimal profile on the same connection, the client stays connected and moves its player. One incident: T3, minimal profile, the attachment set aside with the other sections, the test mod as suspect. |
 | S16 | S15, then the test mod's placement accepts the attachment again. | An operator runs `restore` for the whole inventory twice, and P joins after each. | The stacks come back once, in their slots, and the second restore says the entry is already restored. The data before the restore is backed up in a new incident. |
+| S17 | P has a shulker box in slot 17 that holds an item from mod X and a vanilla item, and X is removed. | P joins. | 1.21.1 and 26.3: slot 17 is empty, and the shulker box is quarantined with both items, with the suspect X (not installed). 1.20.1: the shulker box stays in its slot with its content unchanged, and there is no entry for it. |
+| S18 | P's data holds a capability, an attachment or a `mod:key` of mod X, and X is removed. | P joins. | That key is quarantined with the suspect X (not installed). Everything else stays. |
 
 ## Glossary
 
 - *Source file*: the file that holds P's saved data (§1).
 - *Incident*: one rescue or diagnosis for one player, stored in its own folder.
-- *Quarantine entry*: a unit of data that failed to load, kept raw with its error.
+- *Quarantine entry*: a unit of data that failed to load or was dropped, kept raw with its error.
+- *Silent drop*: an entry the game drops while loading, without failing the join (§2).
 - *Salvage*: loading data section by section and keeping every unit that loads.
 - *Minimal profile*: the vanilla core only (§4.3).
 - *Not data-related*: a failure that happens even with the minimal profile (§2).
