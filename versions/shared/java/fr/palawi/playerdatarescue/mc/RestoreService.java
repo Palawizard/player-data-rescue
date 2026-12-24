@@ -5,8 +5,10 @@ import fr.palawi.playerdatarescue.core.incident.Incident;
 import fr.palawi.playerdatarescue.core.incident.IncidentFiles;
 import fr.palawi.playerdatarescue.core.incident.IncidentRecorder;
 import fr.palawi.playerdatarescue.core.incident.IncidentStore;
+import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.io.AtomicFiles;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
+import fr.palawi.playerdatarescue.core.nbt.NbtTag;
 import fr.palawi.playerdatarescue.core.nbt.Snbt;
 import fr.palawi.playerdatarescue.core.rescue.RescueResult;
 import fr.palawi.playerdatarescue.core.restore.RestoreJoin;
@@ -16,6 +18,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -43,11 +46,17 @@ public final class RestoreService {
      */
     private static final Map<Path, Set<UUID>> WAITING = new HashMap<>();
 
-    /** A join with a restore record: the source it wrote the merged data to, if it did, and its rescue. */
+    /**
+     * A join with a restore record: the source it wrote the merged data to, if it did, the
+     * incident it made, and what is neither in the world nor in that incident.
+     */
     private static final class Active {
         final DataSource written;
         RescueResult rescue;
         Path incident;
+        List<NbtTag> lost = List.of();
+        String reason;
+        boolean unknown;
 
         Active(DataSource written) {
             this.written = written;
@@ -157,12 +166,16 @@ public final class RestoreService {
 
     private static RestoreJoin.End inWorld(Active active) {
         RescueResult rescue = active.rescue;
-        return rescue == null || active.incident == null
+        RestoreJoin.End end = rescue == null || active.incident == null
                 ? RestoreJoin.End.joined()
                 : RestoreJoin.End.rescued(
                         active.incident.getFileName().toString(),
                         rescue.outcome(),
                         rescue.aside().stream().map(a -> a.unit().payload()).toList());
+        if (!active.lost.isEmpty()) {
+            end = end.losing(active.lost, active.reason);
+        }
+        return active.unknown ? end.unknown(active.reason) : end;
     }
 
     /** The rescue of this join ran; where the join ends is decided once the rescue returns. */
@@ -171,6 +184,38 @@ public final class RestoreService {
         if (active != null) {
             active.rescue = result;
             active.incident = incident;
+        }
+    }
+
+    /** The report of this join's rescue could not be written, so no restore can read that incident. */
+    static void unrecorded(GameJoin join, RescueResult result) {
+        String reason = "it was set aside again, but that report could not be written (see the server log)";
+        Active active = ACTIVE.get(join.id());
+        if (active == null) {
+            return;
+        }
+        active.incident = null;
+        lost(join, result.aside().stream().map(a -> a.unit().payload()).toList(), reason);
+        if (result.outcome() != Outcome.RESCUED) {
+            unknown(join, reason);
+        }
+    }
+
+    /** These payloads of the data are neither in the world nor in an incident of this join. */
+    static void lost(GameJoin join, List<NbtTag> payloads, String reason) {
+        Active active = ACTIVE.get(join.id());
+        if (active != null) {
+            active.lost = payloads;
+            active.reason = reason;
+        }
+    }
+
+    /** The player is in the world, but what the game loaded could not be checked. */
+    static void unknown(GameJoin join, String reason) {
+        Active active = ACTIVE.get(join.id());
+        if (active != null) {
+            active.unknown = true;
+            active.reason = reason;
         }
     }
 
@@ -213,38 +258,47 @@ public final class RestoreService {
     private static void finish(GameJoin join, RestoreJoin.End end) {
         try {
             RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(root(join), join.id(), end);
-            if (!delivery.drops().isEmpty()) {
-                List<NbtCompound> unread = join.dropAtFeet(delivery.drops());
-                LOGGER.warn(
-                        "[{}] {} had no free slot for {} restored stack(s); dropped at their feet",
-                        ModInfo.MOD_ID,
-                        join.name(),
-                        delivery.drops().size() - unread.size());
-                for (NbtCompound stack : unread) {
-                    LOGGER.error(
-                            "[{}] the game could not read a restored stack of {}, so it was not dropped: {}",
-                            ModInfo.MOD_ID,
-                            join.name(),
-                            Snbt.write(stack));
-                }
+            List<RestoreJoin.Drop> unread = dropAtFeet(join, delivery.drops());
+            int restored = RestoreJoin.delivered(root(join), join.id(), delivery, unread);
+            if (restored > 0) {
+                join.tellRestored(restored);
             }
-            RestoreJoin.delivered(root(join), join.id());
-            if (delivery.restored() > 0) {
-                join.tellRestored(delivery.restored());
-            }
-            if (delivery.restored() + delivery.setAsideAgain() > 0) {
+            if (restored + delivery.setAsideAgain() > 0) {
                 LOGGER.warn(
                         "[{}] {} joined with {} restored entr{}, {} set aside again",
                         ModInfo.MOD_ID,
                         join.name(),
-                        delivery.restored(),
-                        delivery.restored() == 1 ? "y" : "ies",
+                        restored,
+                        restored == 1 ? "y" : "ies",
                         delivery.setAsideAgain());
             }
             forgetIfDone(join.worldDirectory(), join.id());
         } catch (IOException | RuntimeException e) {
             LOGGER.error("[{}] could not record the restore of {}", ModInfo.MOD_ID, join.name(), e);
         }
+    }
+
+    /** Returns the stacks the game could not read. */
+    private static List<RestoreJoin.Drop> dropAtFeet(GameJoin join, List<RestoreJoin.Drop> drops) {
+        List<RestoreJoin.Drop> unread = new ArrayList<>();
+        for (RestoreJoin.Drop drop : drops) {
+            if (!join.dropAtFeet(drop.loose().stack(), drop.loose().dataVersion())) {
+                unread.add(drop);
+                LOGGER.error(
+                        "[{}] the game could not read a restored stack of {}, so it was not dropped and is kept: {}",
+                        ModInfo.MOD_ID,
+                        join.name(),
+                        Snbt.write(drop.loose().stack()));
+            }
+        }
+        if (unread.size() < drops.size()) {
+            LOGGER.warn(
+                    "[{}] {} had no free slot for {} restored stack(s); dropped at their feet",
+                    ModInfo.MOD_ID,
+                    join.name(),
+                    drops.size() - unread.size());
+        }
+        return unread;
     }
 
     private static void forgetIfDone(Path world, UUID id) throws IOException {
@@ -282,6 +336,10 @@ public final class RestoreService {
     }
 
     private static String attachmentContainer() {
-        return RescueService.bridge().loaderName().equals("neoforge") ? "neoforge:attachments" : "ForgeCaps";
+        return switch (RescueService.bridge().loaderName()) {
+            case "neoforge" -> "neoforge:attachments";
+            case "fabric" -> "fabric:attachments";
+            default -> "ForgeCaps";
+        };
     }
 }

@@ -38,7 +38,13 @@ public final class OddLoads {
                 DropService.loaded(id, data.filter(tag -> odd(player, tag)).map(tag -> new Loaded(player, tag)));
             }
         } catch (RuntimeException | LinkageError e) {
-            LOGGER.error("[{}] could not check what the game loaded for {}", ModInfo.MOD_ID, id, e);
+            LOGGER.error(
+                    "[{}] could not check what the game loaded for {} ({}); anything it dropped is lost at the next"
+                            + " save, as without this mod",
+                    ModInfo.MOD_ID,
+                    player.getGameProfile().getName(),
+                    id,
+                    e);
         } finally {
             Timing.stop(id, start);
         }
@@ -51,8 +57,8 @@ public final class OddLoads {
                         > player.getActiveEffects().size()
                 || unknownVehicle(tag)
                 || DropService.anyOfMissingMod(
-                        "attachment.", tag.getCompound("ForgeCaps").getAllKeys())
-                || DropService.anyOfMissingMod("key.", tag.getAllKeys());
+                        tag.getAllKeys(),
+                        container -> tag.getCompound(container).getAllKeys());
     }
 
     /** The data fills a slot that is empty: the game says nothing when it drops a stack on 1.20.1. */
@@ -132,12 +138,14 @@ public final class OddLoads {
 
         @Override
         public Stack stack(Unit unit) {
+            // An "equipment" compound is none of this version's own: its slots have names.
+            if (unit.section() == Section.EQUIPMENT) {
+                return Stack.KEPT;
+            }
             // The game keeps the tag of a stack as it is, so a container never loses an item here.
             boolean read =
                     !ItemStack.of(GameNbt.toGame((NbtCompound) unit.payload())).isEmpty();
-            return read || !loaded(unit).isEmpty()
-                    ? Stack.KEPT
-                    : new Stack(Fate.DROPPED, "the game reads this stack as empty");
+            return read || !loaded(unit).isEmpty() ? Stack.KEPT : Stack.dropped("the game reads this stack as empty");
         }
 
         @Override

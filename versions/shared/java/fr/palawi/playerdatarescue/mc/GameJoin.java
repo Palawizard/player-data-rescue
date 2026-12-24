@@ -6,7 +6,7 @@ import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.recurring.RecurringIssues;
 import fr.palawi.playerdatarescue.core.rescue.RescueTarget;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -52,10 +52,11 @@ public interface GameJoin {
     void tellRestored(int entries);
 
     /**
-     * Drops restored stacks that found no free slot at the player's feet, with no pickup delay
-     * (SPEC.md section 7.1). Each stack is decoded by the game; returns those it could not read.
+     * Drops a restored stack that found no free slot at the player's feet, with no pickup delay
+     * (SPEC.md section 7.1), after the data fixes from {@code dataVersion}. False, with nothing
+     * dropped, when the game cannot read the whole stack.
      */
-    List<NbtCompound> dropAtFeet(List<NbtCompound> stacks);
+    boolean dropAtFeet(NbtCompound stack, Optional<Integer> dataVersion);
 
     /**
      * Tells every online operator except the joining player about a recurring issue; returns how

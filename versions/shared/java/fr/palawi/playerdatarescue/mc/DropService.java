@@ -1,11 +1,14 @@
 package fr.palawi.playerdatarescue.mc;
 
 import fr.palawi.playerdatarescue.core.ModInfo;
+import fr.palawi.playerdatarescue.core.data.PlayerData;
+import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.data.VanillaKeys;
 import fr.palawi.playerdatarescue.core.drops.SilentDrops;
 import fr.palawi.playerdatarescue.core.incident.Incident;
 import fr.palawi.playerdatarescue.core.incident.IncidentRecorder;
 import fr.palawi.playerdatarescue.core.incident.IncidentStore;
+import fr.palawi.playerdatarescue.core.nbt.Snbt;
 import fr.palawi.playerdatarescue.core.rescue.RescueResult;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -17,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,10 +31,27 @@ import org.slf4j.LoggerFactory;
 final class DropService {
     private static final Logger LOGGER = LoggerFactory.getLogger(ModInfo.MOD_ID);
 
-    /** The last load of each player, only when it looked odd. */
+    private static final String UNCHECKED_REASON =
+            "it could not be checked after the join; look at what the player has before restoring it again";
+
+    /** The last load of each player who is joining, only when it looked odd. */
     private static final Map<UUID, LoadedPlayer> ODD_LOADS = new HashMap<>();
-    /** See {@link SilentDrops.Found#writtenBack}. */
+    /** See {@link SilentDrops.Found#writtenBack}. The installed mods decide it, so it holds as long as the process. */
     private static final Set<String> WRITTEN_BACK = new HashSet<>();
+
+    /**
+     * What the game dropped during one load.
+     *
+     * @param complete false when part of the data could not be checked
+     */
+    record Search(LoadedPlayer player, List<SilentDrops.Drop> drops, boolean complete) {
+        private static final Search NOTHING = new Search(null, List.of(), true);
+        private static final Search UNCHECKED = new Search(null, List.of(), false);
+
+        List<RescueResult.SetAside> asides() {
+            return drops.stream().map(SilentDrops.Drop::aside).toList();
+        }
+    }
 
     private DropService() {}
 
@@ -43,8 +64,22 @@ final class DropService {
         }
     }
 
-    /** True when one of these keys belongs to a mod that is not installed and may be lost. */
-    static boolean anyOfMissingMod(String idPrefix, Set<String> keys) {
+    /**
+     * True when a key of mod data belongs to a mod that is not installed and may be lost.
+     *
+     * @param rootKeys the top-level keys of the player's data
+     * @param keysIn the keys of one of its compounds, by name; none when it is absent
+     */
+    static boolean anyOfMissingMod(Set<String> rootKeys, Function<String, Set<String>> keysIn) {
+        for (String container : PlayerData.ATTACHMENT_CONTAINERS) {
+            if (rootKeys.contains(container) && anyOfMissingMod("attachment.", keysIn.apply(container))) {
+                return true;
+            }
+        }
+        return anyOfMissingMod("key.", rootKeys);
+    }
+
+    private static boolean anyOfMissingMod(String idPrefix, Set<String> keys) {
         for (String key : keys) {
             if (!VanillaKeys.isKnown(key)
                     && SilentDrops.ofMissingMod(key, RescueService.bridge().mods())
@@ -55,56 +90,119 @@ final class DropService {
         return false;
     }
 
-    /** Adds what the game dropped from the data a rescue placed, whose files are already backed up. */
-    static RescueResult addTo(GameJoin join, RescueResult result) {
-        LoadedPlayer player = ODD_LOADS.remove(join.id());
-        if (player == null || !player.inWorld()) {
-            return result;
-        }
-        try {
-            List<SilentDrops.Drop> drops = find(player);
-            clearSlots(player, drops);
-            return drops.isEmpty() ? result : result.with(asides(drops));
-        } catch (RuntimeException | LinkageError e) {
-            LOGGER.error(
-                    "[{}] could not look for data the game dropped while loading {}", ModInfo.MOD_ID, join.name(), e);
-            return result;
+    /** The login of this player ended, one way or another. */
+    static void forget(UUID id) {
+        if (!ODD_LOADS.isEmpty()) {
+            ODD_LOADS.remove(id);
         }
     }
 
     /**
+     * Looks for what the game dropped from the data it placed this player with. Changes nothing;
+     * tells {@link RestoreService} when an entry it follows cannot be decided.
+     */
+    static Search search(GameJoin join) {
+        LoadedPlayer player = ODD_LOADS.isEmpty() ? null : ODD_LOADS.remove(join.id());
+        if (player == null) {
+            return Search.NOTHING;
+        }
+        SilentDrops.Found found;
+        try {
+            if (!player.inWorld()) {
+                LOGGER.warn(
+                        "[{}] the player instance of {} was replaced after the load, so what the game dropped from"
+                                + " the saved data is not checked",
+                        ModInfo.MOD_ID,
+                        join.name());
+                RestoreService.unknown(join, UNCHECKED_REASON);
+                return Search.UNCHECKED;
+            }
+            found = SilentDrops.find(
+                    player.data(),
+                    player.dataVersion(),
+                    player,
+                    RescueService.bridge().mods(),
+                    WRITTEN_BACK);
+        } catch (RuntimeException | LinkageError e) {
+            LOGGER.error(
+                    "[{}] could not look for data the game dropped while loading {}; anything it dropped is lost at"
+                            + " the next save, as without this mod",
+                    ModInfo.MOD_ID,
+                    join.name(),
+                    e);
+            RestoreService.unknown(join, UNCHECKED_REASON);
+            return Search.UNCHECKED;
+        }
+        WRITTEN_BACK.addAll(found.writtenBack());
+        found.unchecked()
+                .forEach((unit, failure) -> LOGGER.error(
+                        "[{}] could not check whether the game loaded {} of {}: {}",
+                        ModInfo.MOD_ID,
+                        unit.id(),
+                        join.name(),
+                        Snbt.write(unit.payload()),
+                        failure));
+        if (!found.unchecked().isEmpty()) {
+            RestoreService.lost(
+                    join, found.unchecked().keySet().stream().map(Unit::payload).toList(), UNCHECKED_REASON);
+        }
+        for (SilentDrops.Drop moved : found.moved()) {
+            LOGGER.warn(
+                    "[{}] {} joined, and {} ({}), but something moved that stack out of its slot already, so it is"
+                            + " not set aside. Its saved data: {}",
+                    ModInfo.MOD_ID,
+                    join.name(),
+                    moved.aside().failure().getMessage(),
+                    moved.aside().unit().id(),
+                    Snbt.write(moved.aside().unit().payload()));
+        }
+        return new Search(player, found.drops(), found.unchecked().isEmpty());
+    }
+
+    /**
      * The player joined without a rescue. Sets aside what the game dropped, before any save of
-     * the player; true when there was something.
+     * the player; true when the game loaded everything.
      */
     static boolean finish(GameJoin join) {
-        LoadedPlayer player = ODD_LOADS.isEmpty() ? null : ODD_LOADS.remove(join.id());
-        if (player == null || !player.inWorld()) {
-            return false;
+        Search search = search(join);
+        if (search.drops().isEmpty()) {
+            return search.complete();
         }
+        RescueResult result = RescueResult.dropped(search.asides());
+        IncidentStore store = new IncidentStore(join.worldDirectory());
+        Path folder;
+        Incident incident;
         try {
-            List<SilentDrops.Drop> drops = find(player);
-            return !drops.isEmpty() && setAside(join, player, drops);
-        } catch (IOException | RuntimeException | LinkageError e) {
+            folder = store.create(join.id(), LocalDateTime.now());
+            List<String> originals = IncidentStore.backup(folder, join.source().backupFiles());
+            incident = IncidentRecorder.record(
+                    RescueService.context(join, folder, originals),
+                    result,
+                    Optional.of(search.player().dataVersion()));
+        } catch (IOException | RuntimeException e) {
             LOGGER.error(
                     "[{}] could not set aside the data the game dropped while loading {}; it is lost at the next"
                             + " save, as without this mod",
                     ModInfo.MOD_ID,
                     join.name(),
                     e);
+            search.asides()
+                    .forEach(aside -> LOGGER.error(
+                            "[{}] lost {} of {}: {}",
+                            ModInfo.MOD_ID,
+                            aside.unit().id(),
+                            join.name(),
+                            Snbt.write(aside.unit().payload())));
+            RestoreService.lost(
+                    join,
+                    search.asides().stream()
+                            .map(aside -> aside.unit().payload())
+                            .toList(),
+                    "the game dropped it again, and it could not be set aside (see the server log)");
             return false;
         }
-    }
-
-    private static boolean setAside(GameJoin join, LoadedPlayer player, List<SilentDrops.Drop> drops)
-            throws IOException {
-        IncidentStore store = new IncidentStore(join.worldDirectory());
-        Path folder = store.create(join.id(), LocalDateTime.now());
-        List<String> originals = IncidentStore.backup(folder, join.source().backupFiles());
-        RescueResult result = RescueResult.dropped(asides(drops));
-        Incident incident = IncidentRecorder.record(
-                RescueService.context(join, folder, originals), result, Optional.of(player.dataVersion()));
-        clearSlots(player, drops);
         RestoreService.rescued(join, result, folder);
+        clearSlots(join, search, folder);
         LOGGER.warn(
                 "[{}] {} joined, but the game could not load {} part(s) of the saved data; set aside. Report: {}",
                 ModInfo.MOD_ID,
@@ -114,32 +212,31 @@ final class DropService {
         RescueService.saveAndPrune(join, store);
         RescueService.notify(join, incident, RescueService.shown(join, folder));
         RecurringService.rescued(join, result);
-        return true;
+        return false;
     }
 
-    private static List<SilentDrops.Drop> find(LoadedPlayer player) {
-        SilentDrops.Found found = SilentDrops.find(
-                player.data(),
-                player.dataVersion(),
-                player,
-                RescueService.bridge().mods(),
-                WRITTEN_BACK);
-        WRITTEN_BACK.addAll(found.writtenBack());
-        // A stack that something moved since the load exists elsewhere: setting its data aside
-        // would make a second copy of it.
-        return found.drops().stream()
-                .filter(drop ->
-                        !drop.inPart() || player.stillInSlot(drop.aside().unit()))
-                .toList();
-    }
-
-    private static void clearSlots(LoadedPlayer player, List<SilentDrops.Drop> drops) {
-        drops.stream()
-                .filter(SilentDrops.Drop::inPart)
-                .forEach(drop -> player.clearSlot(drop.aside().unit()));
-    }
-
-    private static List<RescueResult.SetAside> asides(List<SilentDrops.Drop> drops) {
-        return drops.stream().map(SilentDrops.Drop::aside).toList();
+    /**
+     * Takes what the game kept of each stack out of its slot, once the incident that holds the
+     * whole stack is written.
+     */
+    static void clearSlots(GameJoin join, Search search, Path folder) {
+        for (SilentDrops.Drop drop : search.drops()) {
+            if (!drop.inPart()) {
+                continue;
+            }
+            Unit unit = drop.aside().unit();
+            try {
+                search.player().clearSlot(unit);
+            } catch (RuntimeException | LinkageError e) {
+                LOGGER.error(
+                        "[{}] {} is set aside in {}, but what is left of it could not be taken from {}: restoring it"
+                                + " gives that part a second time",
+                        ModInfo.MOD_ID,
+                        unit.id(),
+                        folder,
+                        join.name(),
+                        e);
+            }
+        }
     }
 }

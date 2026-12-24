@@ -43,6 +43,8 @@ final class RestoreBench {
     final Path playerFile;
     private final NbtCompound saved;
     private int rescues;
+    /** How many entries the last join gave back. */
+    int restored;
 
     RestoreBench(Path world) throws IOException {
         this(world, "1.20.1-fabric/S1Bot.dat");
@@ -118,16 +120,21 @@ final class RestoreBench {
         return prepared;
     }
 
-    /** A join that ends with the player in the world without a rescue; returns the stacks dropped. */
+    /** A join that ends with the player in the world without a rescue; returns the stacks to drop. */
     List<NbtCompound> join() throws IOException {
         beforeRead();
         return end(RestoreJoin.End.joined());
     }
 
     List<NbtCompound> end(RestoreJoin.End end) throws IOException {
+        return end(end, true);
+    }
+
+    /** @param readable whether the game can read the stacks to drop */
+    List<NbtCompound> end(RestoreJoin.End end, boolean readable) throws IOException {
         RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(root, PLAYER, end);
-        RestoreJoin.delivered(root, PLAYER);
-        return delivery.drops();
+        restored = RestoreJoin.delivered(root, PLAYER, delivery, readable ? List.of() : delivery.drops());
+        return delivery.drops().stream().map(drop -> drop.loose().stack()).toList();
     }
 
     String sha() throws IOException {

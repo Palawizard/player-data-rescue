@@ -15,9 +15,6 @@ interface LoadedPlayer extends DropProbe {
     /** The data version of {@link #data}. */
     int dataVersion();
 
-    /** True when the stack the game loaded for this unit is still in its slot, untouched. */
-    boolean stillInSlot(Unit unit);
-
     /** Empties the slot of this unit. */
     void clearSlot(Unit unit);
 }

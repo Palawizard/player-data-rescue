@@ -9,6 +9,7 @@ import fr.palawi.playerdatarescue.core.incident.EntryStatus;
 import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.nbt.NbtIo;
+import fr.palawi.playerdatarescue.core.nbt.NbtList;
 import fr.palawi.playerdatarescue.core.nbt.NbtTag;
 import fr.palawi.playerdatarescue.core.nbt.NbtValue;
 import java.nio.file.Files;
@@ -181,6 +182,106 @@ class RestoreJoinTest {
         assertEquals(Optional.of(RestoreBench.ITEM), drops.get(0).string("id"));
         assertTrue(later.isEmpty());
         assertEquals(EntryStatus.RESTORED, bench.status(incident));
+    }
+
+    @Test
+    void aStackTheGameCannotReadIsNotLostWhenThereIsNoFreeSlot() throws Exception {
+        bench.fillInventory();
+        Restorer.queue(bench.root, PLAYER, incident, "all");
+        bench.beforeRead();
+
+        bench.end(RestoreJoin.End.joined(), false);
+
+        assertEquals(EntryStatus.RESTORE_FAILED, bench.status(incident));
+        assertEquals(0, bench.restored);
+        assertFalse(Files.exists(RestorePending.file(bench.root, PLAYER)));
+        // The mod is back: the next restore gives the stack once.
+        Restorer.queue(bench.root, PLAYER, incident, "all");
+        assertEquals(1, bench.join().size());
+        assertEquals(1, bench.restored);
+        assertEquals(EntryStatus.RESTORED, bench.status(incident));
+    }
+
+    @Test
+    void anUnreadStackOfAnEntrySettledEarlierIsTriedAgainAtTheNextJoin() throws Exception {
+        bench.fillInventory();
+        Restorer.queue(bench.root, PLAYER, incident, "all");
+        bench.beforeRead();
+        // The server stops before the drop: the entry is settled, its stack is still to drop.
+        RestoreJoin.afterJoin(bench.root, PLAYER, RestoreJoin.End.joined());
+
+        assertEquals(1, bench.end(RestoreJoin.End.joined(), false).size());
+        assertEquals(1, bench.end(RestoreJoin.End.joined(), true).size());
+        assertEquals(0, bench.end(RestoreJoin.End.joined(), true).size());
+    }
+
+    @Test
+    void aStackLostAgainWithNoIncidentToHoldItCanBeQueuedAgain() throws Exception {
+        Restorer.queue(bench.root, PLAYER, incident, "all");
+        bench.beforeRead();
+        NbtCompound placed = bench.restoredStacks().get(0);
+
+        bench.end(RestoreJoin.End.joined().losing(List.of(placed), "the disk is full"));
+
+        assertEquals(EntryStatus.RESTORE_FAILED, bench.status(incident));
+        assertEquals("the disk is full", bench.entry(incident).statusReason().orElseThrow());
+        assertEquals(
+                List.of("inv.17"),
+                Restorer.queue(bench.root, PLAYER, incident, "all").queued());
+    }
+
+    @Test
+    void nothingIsCalledRestoredWhenTheLoadCouldNotBeChecked() throws Exception {
+        Restorer.queue(bench.root, PLAYER, incident, "all");
+        bench.beforeRead();
+
+        bench.end(RestoreJoin.End.joined().unknown("not checked"));
+
+        assertEquals(EntryStatus.RESTORE_FAILED, bench.status(incident));
+        assertEquals(0, bench.restored);
+    }
+
+    @Test
+    void anEntryTheIncidentHoldsIsNotRestorableTwiceWhenOthersAreUnknown() throws Exception {
+        Restorer.queue(bench.root, PLAYER, incident, "all");
+        bench.beforeRead();
+        NbtCompound placed = bench.restoredStacks().get(0);
+
+        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(placed))
+                .unknown("not checked"));
+
+        assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
+    }
+
+    @Test
+    void theStacksToDropKeepTheVersionOfTheDataTheyCameFrom() throws Exception {
+        bench.fillInventory();
+        Restorer.queue(bench.root, PLAYER, incident, "all");
+        bench.beforeRead();
+
+        List<RestoreJoin.Drop> drops = RestoreJoin.afterJoin(bench.root, PLAYER, RestoreJoin.End.joined())
+                .drops();
+
+        assertEquals(1, drops.size());
+        assertEquals(Optional.of(3465), drops.get(0).loose().dataVersion());
+        assertEquals(
+                List.of(drops.get(0).loose()),
+                RestorePending.read(bench.root, PLAYER).orElseThrow().carry());
+    }
+
+    @Test
+    void aRecordOfVersion010WithBareStacksIsRead() throws Exception {
+        NbtCompound bare = new NbtCompound().put("id", NbtValue.ofString("minecraft:brick"));
+        NbtCompound record = new NbtCompound()
+                .put("backup", NbtValue.ofString("20261207-120000"))
+                .put("originalSha", NbtValue.ofString("absent"))
+                .put("carry", new NbtList(NbtTag.COMPOUND));
+        record.list("carry").orElseThrow().add(bare);
+        Files.write(RestorePending.file(bench.root, PLAYER), NbtIo.write(record, true));
+
+        assertEquals(
+                List.of(new RestorePending.Loose(bare, Optional.empty())),
+                RestorePending.read(bench.root, PLAYER).orElseThrow().carry());
     }
 
     @Test

@@ -18,9 +18,11 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -37,8 +39,16 @@ public final class RestoreJoin {
     /** The merged data to write where the game reads, before the read. */
     public record Prepared(NbtCompound data, int applied, int replaced, Path backup) {}
 
+    /**
+     * A stack to drop at the player's feet.
+     *
+     * @param entry the entry it belongs to; null when another part of that entry is in the data,
+     *     or when an earlier join settled it
+     */
+    public record Drop(RestoreQueue.Item entry, RestorePending.Loose loose) {}
+
     /** What the join left to do: stacks to drop at the player's feet, and what to tell the player. */
-    public record Delivery(List<NbtCompound> drops, int restored, int setAsideAgain) {
+    public record Delivery(List<Drop> drops, int restored, int setAsideAgain) {
         static final Delivery NOTHING = new Delivery(List.of(), 0, 0);
     }
 
@@ -46,23 +56,40 @@ public final class RestoreJoin {
      * How the join ended.
      *
      * @param placed true when the player is in the world
-     * @param incident the rescue incident of this join, when a rescue placed the player
-     * @param outcome that rescue's outcome
-     * @param setAside the payloads that rescue set aside
-     * @param reason why the entries failed, when the player is not in the world
+     * @param incident the incident of this join; null when it made none
+     * @param everything true when that incident holds the data of every entry
+     * @param setAside the payloads that incident holds
+     * @param unknown true when nothing says which of the other entries are in the world
+     * @param lost payloads that are neither in the world nor in the incident
+     * @param reason why the entries that are lost, unknown or not placed failed
      */
-    public record End(boolean placed, String incident, Outcome outcome, List<NbtTag> setAside, String reason) {
+    public record End(
+            boolean placed,
+            String incident,
+            boolean everything,
+            List<NbtTag> setAside,
+            boolean unknown,
+            List<NbtTag> lost,
+            String reason) {
         public static End joined() {
-            return new End(true, null, null, List.of(), null);
+            return new End(true, null, false, List.of(), false, List.of(), null);
         }
 
         public static End rescued(String incident, Outcome outcome, List<NbtTag> setAside) {
-            return new End(true, incident, outcome, List.copyOf(setAside), null);
+            return new End(true, incident, outcome != Outcome.RESCUED, List.copyOf(setAside), false, List.of(), null);
         }
 
         /** The player did not get in, and the data was put back as it was before the restore. */
-        public static End notPlaced(String reason) {
-            return new End(false, null, null, List.of(), reason);
+        public static End notPlaced(String why) {
+            return new End(false, null, false, List.of(), false, List.of(), why);
+        }
+
+        public End losing(List<NbtTag> payloads, String why) {
+            return new End(placed, incident, everything, setAside, unknown, List.copyOf(payloads), why);
+        }
+
+        public End unknown(String why) {
+            return new End(placed, incident, everything, setAside, true, lost, why);
         }
     }
 
@@ -81,12 +108,12 @@ public final class RestoreJoin {
             abort(root, player);
             return;
         }
-        List<NbtCompound> carry = new ArrayList<>(pending.get().carry());
+        List<RestorePending.Loose> carry = new ArrayList<>(pending.get().carry());
         for (RestorePending.Item item : pending.get().items()) {
             Restorer.mark(root, player, item.entry(), EntryStatus.RESTORED, null);
             carry.addAll(item.drops());
         }
-        new RestorePending(pending.get().backup(), pending.get().originalSha(), List.of(), carry).write(root, player);
+        pending.get().settled(carry).write(root, player);
     }
 
     /** The merged data could not be written: the entries in it go back to the queue. */
@@ -101,12 +128,7 @@ public final class RestoreJoin {
                 pending.get().items().stream().map(RestorePending.Item::entry).toList());
         keptInTheData(
                 root, player, pending.get().backup(), "the restore never reached the data, so this value stayed there");
-        new RestorePending(
-                        pending.get().backup(),
-                        pending.get().originalSha(),
-                        List.of(),
-                        pending.get().carry())
-                .write(root, player);
+        pending.get().settled(pending.get().carry()).write(root, player);
     }
 
     /**
@@ -166,12 +188,15 @@ public final class RestoreJoin {
                 merged.applied().stream().map(byKey::get).toList();
         recordBackup(context.withFolder(backup, originals), merged, applied, current);
 
+        Optional<Integer> dataVersion = current.number("DataVersion").map(Number::intValue);
         List<RestorePending.Item> items = new ArrayList<>();
         for (String key : merged.applied()) {
-            items.add(new RestorePending.Item(
-                    byKey.get(key), merged.placed().get(key), merged.drops().get(key)));
+            List<RestorePending.Loose> drops = merged.drops().get(key).stream()
+                    .map(stack -> new RestorePending.Loose(stack, dataVersion))
+                    .toList();
+            items.add(new RestorePending.Item(byKey.get(key), merged.placed().get(key), drops));
         }
-        List<NbtCompound> carry =
+        List<RestorePending.Loose> carry =
                 RestorePending.read(root, player).map(RestorePending::carry).orElse(List.of());
         // Out of the queue first: if the record cannot be written, the entries are still set aside
         // in their incident, and only the queue line is lost.
@@ -186,10 +211,12 @@ public final class RestoreJoin {
      * {@link #delivered} once the drops are in the world.
      *
      * <ul>
-     *   <li>In the world without a rescue: every entry is restored.
-     *   <li>In the world after a rescue: an entry whose tags the rescue set aside, or every entry
+     *   <li>In the world with the whole data: every entry is restored.
+     *   <li>In the world after something was set aside: an entry whose tags were, or every entry
      *       when the player did not join with the salvaged data, is {@code set_aside_again}, since
-     *       the rescue incident now holds it; the others are restored.
+     *       the incident of this join now holds it; the others are restored.
+     *   <li>In the world, but an entry is lost, or nothing says where it is: {@code
+     *       restore_failed}, since only its own incident is sure to hold it.
      *   <li>Not in the world: the caller has put the data back as it was, so every entry is {@code
      *       restore_failed} and can be queued again.
      * </ul>
@@ -211,18 +238,23 @@ public final class RestoreJoin {
                 keptInTheData(
                         root, player, p.backup(), "the data was put back as it was, so this value is there again");
             }
-            new RestorePending(p.backup(), p.originalSha(), List.of(), p.carry()).write(root, player);
+            p.settled(p.carry()).write(root, player);
             return Delivery.NOTHING;
         }
-        List<NbtCompound> drops = new ArrayList<>(p.carry());
+        List<Drop> drops = new ArrayList<>();
+        p.carry().forEach(loose -> drops.add(new Drop(null, loose)));
         int restored = 0;
         int again = 0;
         for (RestorePending.Item item : p.items()) {
-            drops.addAll(item.drops());
-            if (end.incident() == null || (end.outcome() == Outcome.RESCUED && !setAside(item, end.setAside()))) {
-                Restorer.mark(root, player, item.entry(), EntryStatus.RESTORED, null);
-                restored++;
-            } else {
+            boolean inData = !item.placed().isEmpty();
+            boolean aside = inData && end.incident() != null && (end.everything() || holds(end.setAside(), item));
+            if (inData && !aside && (end.unknown() || holds(end.lost(), item))) {
+                // The whole entry can be queued again, so its stacks with no free slot do not drop now.
+                Restorer.mark(root, player, item.entry(), EntryStatus.RESTORE_FAILED, end.reason());
+                continue;
+            }
+            item.drops().forEach(loose -> drops.add(new Drop(inData ? null : item.entry(), loose)));
+            if (aside) {
                 Restorer.mark(
                         root,
                         player,
@@ -230,18 +262,48 @@ public final class RestoreJoin {
                         EntryStatus.SET_ASIDE_AGAIN,
                         "it was set aside again in incident " + end.incident());
                 again++;
+            } else {
+                Restorer.mark(root, player, item.entry(), EntryStatus.RESTORED, null);
+                restored++;
             }
         }
-        new RestorePending(p.backup(), p.originalSha(), List.of(), drops).write(root, player);
+        p.settled(drops.stream().map(Drop::loose).toList()).write(root, player);
         return new Delivery(drops, restored, again);
     }
 
-    /** The drops of the last {@link #afterJoin} are in the world. */
-    public static void delivered(Path root, UUID player) throws IOException {
+    /**
+     * The drops of {@code delivery} are in the world, except {@code unread}, which the game could
+     * not read. An entry whose stacks are all unread is {@code restore_failed}: its incident still
+     * holds them. Any other unread stack stays in the record, and the next join tries it again.
+     * Returns how many entries did come back.
+     */
+    public static int delivered(Path root, UUID player, Delivery delivery, List<Drop> unread) throws IOException {
+        List<RestorePending.Loose> left = new ArrayList<>();
+        Set<RestoreQueue.Item> failed = new LinkedHashSet<>();
+        for (Drop drop : unread) {
+            if (drop.entry() != null && count(unread, drop.entry()) == count(delivery.drops(), drop.entry())) {
+                failed.add(drop.entry());
+            } else {
+                left.add(drop.loose());
+            }
+        }
+        for (RestoreQueue.Item entry : failed) {
+            Restorer.mark(
+                    root,
+                    player,
+                    entry,
+                    EntryStatus.RESTORE_FAILED,
+                    "the game could not read it, so it was not dropped");
+        }
         Optional<RestorePending> pending = RestorePending.read(root, player);
         if (pending.isPresent() && pending.get().items().isEmpty()) {
-            Files.deleteIfExists(RestorePending.file(root, player));
+            pending.get().settled(left).write(root, player);
         }
+        return delivery.restored() - failed.size();
+    }
+
+    private static long count(List<Drop> drops, RestoreQueue.Item entry) {
+        return drops.stream().filter(drop -> entry.equals(drop.entry())).count();
     }
 
     /**
@@ -265,11 +327,11 @@ public final class RestoreJoin {
         IncidentFiles.setStatus(folder, statuses, reasons);
     }
 
-    /** True when the rescue set aside one of the tags this entry put into the data. */
-    static boolean setAside(RestorePending.Item item, List<NbtTag> setAside) {
+    /** True when {@code payloads} holds one of the tags this entry put into the data. */
+    private static boolean holds(List<NbtTag> payloads, RestorePending.Item item) {
         for (NbtTag placed : item.placed()) {
-            for (NbtTag aside : setAside) {
-                if (aside.equals(placed) || holds(aside, placed)) {
+            for (NbtTag payload : payloads) {
+                if (payload.equals(placed) || holds(payload, placed)) {
                     return true;
                 }
             }

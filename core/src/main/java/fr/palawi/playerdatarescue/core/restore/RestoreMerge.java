@@ -1,5 +1,6 @@
 package fr.palawi.playerdatarescue.core.restore;
 
+import fr.palawi.playerdatarescue.core.data.PlayerData;
 import fr.palawi.playerdatarescue.core.data.Section;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
 import fr.palawi.playerdatarescue.core.nbt.NbtList;
@@ -40,7 +41,6 @@ public final class RestoreMerge {
     private static final String RECIPE_BOOK = "recipeBook";
     private static final String ROOT_VEHICLE = "RootVehicle";
     private static final Set<String> EFFECT_KEYS = Set.of("active_effects", "ActiveEffects");
-    private static final Set<String> ATTACHMENT_CONTAINERS = Set.of("ForgeCaps", "neoforge:attachments");
 
     /**
      * One entry to put back: its id, which says what kind of entry it is, the key the result
@@ -99,7 +99,7 @@ public final class RestoreMerge {
      * Merges {@code pieces} into a copy of {@code current}.
      *
      * @param attachmentContainer where this loader keeps attachments: {@code ForgeCaps} on Forge,
-     *     {@code neoforge:attachments} on NeoForge; Fabric has none, so any value
+     *     {@code neoforge:attachments} on NeoForge, {@code fabric:attachments} on Fabric
      */
     public static Result apply(NbtCompound current, List<Piece> pieces, String attachmentContainer) {
         RestoreMerge merge = new RestoreMerge(current.copy(), attachmentContainer);
@@ -201,7 +201,7 @@ public final class RestoreMerge {
             }
             return Optional.empty();
         }
-        if (ATTACHMENT_CONTAINERS.contains(key)) {
+        if (PlayerData.ATTACHMENT_CONTAINERS.contains(key)) {
             if (!(payload instanceof NbtCompound attachments)) {
                 return Optional.of("the saved section is not a compound");
             }
@@ -234,9 +234,9 @@ public final class RestoreMerge {
         List<String> claims = new ArrayList<>();
         if (EFFECT_KEYS.contains(key)) {
             elements.forEach(e -> claims.add(effectClaim(effectId(e))));
-        } else if (ATTACHMENT_CONTAINERS.contains(key) && payload instanceof NbtCompound attachments) {
+        } else if (PlayerData.ATTACHMENT_CONTAINERS.contains(key) && payload instanceof NbtCompound attachments) {
             attachments.keys().forEach(k -> claims.add(keyClaim(key, k)));
-        } else if (!itemsOrEffects && !ATTACHMENT_CONTAINERS.contains(key)) {
+        } else if (!itemsOrEffects && !PlayerData.ATTACHMENT_CONTAINERS.contains(key)) {
             claims.add(keyClaim(null, key));
         }
         return claims.stream().filter(taken::contains).findFirst().map(RestoreMerge::takenReason);

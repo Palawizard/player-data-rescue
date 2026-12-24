@@ -15,13 +15,27 @@ public interface DropProbe {
         KEPT_IN_PART
     }
 
-    /** @param problem what the decoder said, or a sentence when it says nothing */
-    record Stack(Fate fate, String problem) {
-        public static final Stack KEPT = new Stack(Fate.KEPT, "");
+    /**
+     * @param problem what the decoder said, or a sentence when it says nothing
+     * @param kept the stack as the game would save it now, when it kept a part and can save it
+     */
+    record Stack(Fate fate, String problem, Optional<NbtCompound> kept) {
+        public static final Stack KEPT = new Stack(Fate.KEPT, "", Optional.empty());
+
+        public static Stack dropped(String problem) {
+            return new Stack(Fate.DROPPED, problem, Optional.empty());
+        }
+
+        public static Stack keptInPart(String problem, Optional<NbtCompound> kept) {
+            return new Stack(Fate.KEPT_IN_PART, problem, kept);
+        }
     }
 
     /** The fate of an inventory, equipment or ender chest unit. */
     Stack stack(Unit unit);
+
+    /** True when the stack the game loaded for this unit is still in its slot, untouched. */
+    boolean stillInSlot(Unit unit);
 
     boolean itemExists(String id);
 

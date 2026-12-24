@@ -13,9 +13,11 @@ import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.incident.Outcome;
 import fr.palawi.playerdatarescue.core.incident.Trigger;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
+import fr.palawi.playerdatarescue.core.nbt.NbtList;
 import fr.palawi.playerdatarescue.core.nbt.NbtValue;
 import fr.palawi.playerdatarescue.core.rescue.RescueResult;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -50,12 +52,22 @@ class SilentDropsTest {
     private static final class Game implements DropProbe {
         final Map<String, Stack> stacks = new HashMap<>();
         final Map<String, Throwable> attachments = new HashMap<>();
+        final Set<String> moved = new HashSet<>();
+        final Set<String> failing = new HashSet<>();
         NbtCompound saved = new NbtCompound();
         int saves;
 
         @Override
         public Stack stack(Unit unit) {
+            if (failing.contains(unit.id())) {
+                throw new IllegalStateException("a mod's decoder failed");
+            }
             return stacks.getOrDefault(unit.id(), Stack.KEPT);
+        }
+
+        @Override
+        public boolean stillInSlot(Unit unit) {
+            return !moved.contains(unit.id());
         }
 
         @Override
@@ -98,7 +110,7 @@ class SilentDropsTest {
     void anItemOfARemovedModIsFoundWithItsModAsSuspect() throws Exception {
         for (String file : List.of("1.20.1-fabric/S1Bot.dat", "1.21.1-fabric/S1Bot.dat")) {
             Game game = new Game();
-            game.stacks.put("inv.17", new DropProbe.Stack(DropProbe.Fate.DROPPED, "unknown item"));
+            game.stacks.put("inv.17", DropProbe.Stack.dropped("unknown item"));
 
             List<SilentDrops.Drop> drops = drops(Fixtures.read(file), game, "pdrtest");
 
@@ -112,7 +124,7 @@ class SilentDropsTest {
     @Test
     void aStackThatKeepsItsContentIsLeftAloneWhateverElseItLost() throws Exception {
         Game game = new Game();
-        game.stacks.put("inv.17", new DropProbe.Stack(DropProbe.Fate.KEPT_IN_PART, "unknown enchantment"));
+        game.stacks.put("inv.17", DropProbe.Stack.keptInPart("unknown enchantment", Optional.empty()));
 
         assertEquals(List.of(), ids(drops(Fixtures.read("1.21.1-fabric/S1Bot.dat"), game, "pdrtest")));
     }
@@ -120,8 +132,9 @@ class SilentDropsTest {
     @Test
     void aContainerThatLostAnItemIsSetAsideWholeWithWhatItStillHolds() throws Exception {
         NbtCompound data = Fixtures.read("1.21.1-fabric/S17Bot.dat");
+        NbtCompound kept = boxWithout(data, REMOVED_ITEM);
         Game game = new Game();
-        game.stacks.put("inv.17", new DropProbe.Stack(DropProbe.Fate.KEPT_IN_PART, "unknown item"));
+        game.stacks.put("inv.17", DropProbe.Stack.keptInPart("unknown item", Optional.of(kept)));
 
         List<SilentDrops.Drop> drops = drops(data, game, "pdrtest");
 
@@ -131,19 +144,125 @@ class SilentDropsTest {
         assertEquals(
                 "the game lost " + REMOVED_ITEM + " inside this stack: unknown item",
                 drops.get(0).aside().failure().getMessage());
-        assertEquals(Set.of(REMOVED_ITEM, "minecraft:diamond"), Set.copyOf(NestedItems.ids((NbtCompound)
-                drops.get(0).aside().unit().payload())));
+        assertEquals(
+                Set.of(REMOVED_ITEM, "minecraft:diamond"),
+                NestedItems.counts((NbtCompound) drops.get(0).aside().unit().payload())
+                        .keySet());
         assertEquals(List.of(REMOVED_MOD), drops.get(1).aside().suspects());
     }
 
     @Test
-    void aSlotOutsideTheOnesOfTheGameIsLeftToTheModThatAddedIt() throws Exception {
-        NbtCompound data = Fixtures.read("1.21.1-fabric/S1Bot.dat");
-        ((NbtCompound) data.list("Inventory").orElseThrow().get(0)).put("Slot", NbtValue.ofByte((byte) 60));
+    void aContainerIsAlsoSetAsideWhenItLostAnItemTheGameKnows() throws Exception {
+        NbtCompound data = Fixtures.read("1.21.1-fabric/S17Bot.dat");
         Game game = new Game();
-        game.stacks.put("inv.60", new DropProbe.Stack(DropProbe.Fate.DROPPED, "unknown item"));
+        game.stacks.put(
+                "inv.17",
+                DropProbe.Stack.keptInPart("bad components", Optional.of(boxWithout(data, "minecraft:diamond"))));
 
-        assertEquals(List.of(), ids(drops(data, game, "pdrtest")));
+        List<SilentDrops.Drop> drops = drops(data, game, "pdrtest", "pdrtest_removed");
+
+        assertEquals(List.of("inv.17"), ids(drops));
+        assertEquals(
+                "the game lost minecraft:diamond inside this stack: bad components",
+                drops.get(0).aside().failure().getMessage());
+    }
+
+    @Test
+    void aContainerThatKeptEveryItemStaysInItsSlot() throws Exception {
+        NbtCompound data = Fixtures.read("1.21.1-fabric/S17Bot.dat");
+        Game game = new Game();
+        game.stacks.put("inv.17", DropProbe.Stack.keptInPart("unknown enchantment", Optional.of(box(data))));
+
+        assertEquals(List.of(), ids(drops(data, game, "pdrtest", "pdrtest_removed")));
+    }
+
+    @Test
+    void aContainerThatMovedSinceTheLoadIsReportedButNotSetAside() throws Exception {
+        NbtCompound data = Fixtures.read("1.21.1-fabric/S17Bot.dat");
+        Game game = new Game();
+        game.stacks.put(
+                "inv.17", DropProbe.Stack.keptInPart("unknown item", Optional.of(boxWithout(data, REMOVED_ITEM))));
+        game.moved.add("inv.17");
+
+        SilentDrops.Found found =
+                SilentDrops.find(data, DATA_VERSION, game, installed("pdrtest", "pdrtest_removed"), Set.of());
+
+        assertEquals(List.of(), ids(found.drops()));
+        assertEquals(List.of("inv.17"), ids(found.moved()));
+    }
+
+    @Test
+    void aUnitWhoseCheckFailsDoesNotHideTheOthers() throws Exception {
+        Game game = new Game();
+        game.failing.add("inv.17");
+
+        SilentDrops.Found found = SilentDrops.find(
+                Fixtures.read("1.21.1-fabric/S17Bot.dat"), DATA_VERSION, game, installed("pdrtest"), Set.of());
+
+        assertEquals(
+                List.of("inv.17"),
+                found.unchecked().keySet().stream().map(Unit::id).toList());
+        assertEquals(List.of("key.pdrtest_removed:energy"), ids(found.drops()));
+    }
+
+    /** The shulker box of S17Bot, as saved in slot 17. */
+    private static NbtCompound box(NbtCompound data) {
+        return data.list("Inventory").orElseThrow().elements().stream()
+                .map(NbtCompound.class::cast)
+                .filter(stack -> stack.number("Slot").orElseThrow().intValue() == 17)
+                .findFirst()
+                .orElseThrow()
+                .copy();
+    }
+
+    private static NbtCompound boxWithout(NbtCompound data, String item) {
+        NbtCompound box = box(data);
+        NbtList content = box.compound("components")
+                .flatMap(components -> components.list("minecraft:container"))
+                .orElseThrow();
+        for (int i = content.size() - 1; i >= 0; i--) {
+            NbtCompound nested = ((NbtCompound) content.get(i)).compound("item").orElseThrow();
+            if (nested.string("id").equals(Optional.of(item))) {
+                content.remove(i);
+            }
+        }
+        return box;
+    }
+
+    @Test
+    void onlyTheSlotsOfTheGameAreChecked() throws Exception {
+        for (int slot : new int[] {0, 35, 100, 103, 150}) {
+            assertEquals(List.of("inv." + slot), droppedFrom("Inventory", "inv.", slot));
+        }
+        for (int slot : new int[] {36, 60, 99, 104, 149, 151}) {
+            assertEquals(List.of(), droppedFrom("Inventory", "inv.", slot), "slot " + slot);
+        }
+        assertEquals(List.of("ender.26"), droppedFrom("EnderItems", "ender.", 26));
+        assertEquals(List.of(), droppedFrom("EnderItems", "ender.", 27));
+    }
+
+    /** The drops when S1Bot's first stack sits in this slot, and the game drops it. */
+    private static List<String> droppedFrom(String container, String prefix, int slot) throws Exception {
+        NbtCompound data = Fixtures.read("1.21.1-fabric/S1Bot.dat");
+        NbtList inventory = data.list("Inventory").orElseThrow();
+        ((NbtCompound) inventory.get(0)).put("Slot", NbtValue.ofByte((byte) slot));
+        data.remove("Inventory");
+        data.put(container, inventory);
+        Game game = new Game();
+        game.stacks.put(prefix + slot, DropProbe.Stack.dropped("unknown item"));
+        return ids(drops(data, game, "pdrtest"));
+    }
+
+    @Test
+    void anAttachmentOfARemovedFabricModIsFound() throws Exception {
+        NbtCompound data = Fixtures.read("1.21.1-fabric/S1Bot.dat");
+        data.put(
+                "fabric:attachments",
+                new NbtCompound()
+                        .put("pdrtest_removed:energy", NbtValue.ofInt(5))
+                        .put("pdrtest:broken", NbtValue.ofInt(5)));
+
+        assertEquals(List.of("attachment.pdrtest_removed:energy"), ids(drops(data, new Game(), "pdrtest")));
     }
 
     @Test

@@ -66,7 +66,13 @@ public final class OddLoads {
                                 .map(r -> new Loaded(player, r.tag())));
             }
         } catch (RuntimeException | LinkageError e) {
-            LOGGER.error("[{}] could not check what the game loaded for {}", ModInfo.MOD_ID, id, e);
+            LOGGER.error(
+                    "[{}] could not check what the game loaded for {} ({}); anything it dropped is lost at the next"
+                            + " save, as without this mod",
+                    ModInfo.MOD_ID,
+                    player.getGameProfile().name(),
+                    id,
+                    e);
         } finally {
             Timing.stop(id, start);
         }
@@ -79,8 +85,8 @@ public final class OddLoads {
                         > player.getActiveEffects().size()
                 || unknownVehicle(tag)
                 || DropService.anyOfMissingMod(
-                        "attachment.", tag.getCompoundOrEmpty("ForgeCaps").keySet())
-                || DropService.anyOfMissingMod("key.", tag.keySet());
+                        tag.keySet(),
+                        container -> tag.getCompoundOrEmpty(container).keySet());
     }
 
     private static boolean unknownVehicle(CompoundTag tag) {
@@ -150,10 +156,18 @@ public final class OddLoads {
             }
             String problem = decoded.error().get().message();
             if (loaded.isEmpty()) {
-                return new Stack(Fate.DROPPED, problem);
+                return Stack.dropped(problem);
             }
             ItemStack part = decoded.resultOrPartial().orElse(ItemStack.EMPTY);
-            return ItemStack.isSameItem(loaded, part) ? new Stack(Fate.KEPT_IN_PART, problem) : Stack.KEPT;
+            return ItemStack.isSameItem(loaded, part) ? Stack.keptInPart(problem, encoded(loaded)) : Stack.KEPT;
+        }
+
+        /** Empty when the game cannot save this stack either; its unknown item ids are looked for instead. */
+        private Optional<NbtCompound> encoded(ItemStack stack) {
+            return ItemStack.CODEC
+                    .encodeStart(player.registryAccess().createSerializationContext(NbtOps.INSTANCE), stack)
+                    .result()
+                    .map(tag -> GameNbt.toCore((CompoundTag) tag));
         }
 
         @Override

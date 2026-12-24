@@ -101,10 +101,12 @@ public final class VanillaKeys {
             "seenCredits",
             "spawn_extra_particles_on_fall",
             // Loaders: Forge capabilities, persistent data and update flag, NeoForge attachments and
-            // persistent data (Entity save patches of Forge 47, 52, 66 and NeoForge 21.1, 26.3)
+            // persistent data (Entity save patches of Forge 47, 52, 66 and NeoForge 21.1, 26.3), Fabric
+            // API attachments (AttachmentTarget of fabric-data-attachment-api-v1)
             "CanUpdate",
             "ForgeCaps",
             "ForgeData",
+            "fabric:attachments",
             "neoforge:attachments",
             "NeoForgeData");
 

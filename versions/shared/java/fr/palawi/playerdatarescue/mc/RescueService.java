@@ -98,6 +98,7 @@ public final class RescueService {
             rescued = rescueAfterPlacementFailure(join, failure);
             return rescued;
         } finally {
+            DropService.forget(join.id());
             // The timed hooks of a failed join (the hold, and on 1.20.1 the read of each attempt)
             // never reach the normal path report, so their time must not end up in the next join's.
             Timing.take(join.id());
@@ -186,8 +187,10 @@ public final class RescueService {
             source.restore();
             throw e;
         }
+        DropService.Search dropped = null;
         if (result.outcome() != Outcome.NOT_DATA_RELATED) {
-            result = DropService.addTo(join, result);
+            dropped = DropService.search(join);
+            result = result.with(dropped.asides());
         }
         RestoreService.rescued(join, result, folder);
         Incident incident;
@@ -209,6 +212,7 @@ public final class RescueService {
                     join.name(),
                     folder,
                     e);
+            RestoreService.unrecorded(join, result);
             incident = null;
         }
         String shown = shown(join, folder);
@@ -225,6 +229,9 @@ public final class RescueService {
                 join.tellOperators(incident, shown, config.commandPermissionLevel());
             }
             return false;
+        }
+        if (incident != null) {
+            DropService.clearSlots(join, dropped, folder);
         }
         saveAndPrune(join, store);
         if (incident != null) {
@@ -343,9 +350,9 @@ public final class RescueService {
             if (!join.placed()) {
                 return;
             }
-            boolean dropped = DropService.finish(join);
+            boolean loadedWhole = DropService.finish(join);
             RestoreService.joined(join);
-            if (!dropped) {
+            if (loadedWhole) {
                 RecurringService.joined(join);
             }
         } finally {
@@ -356,6 +363,7 @@ public final class RescueService {
     /** The login handler returned. Finishes a T2 incident once the player is in the world. */
     public static void onLoginFinished(GameJoin join) {
         long start = Timing.start();
+        DropService.forget(join.id());
         Unreadable pending = UNREADABLE.isEmpty() ? null : UNREADABLE.remove(join.id());
         boolean placed = join.placed();
         Timing.stop(join.id(), start);

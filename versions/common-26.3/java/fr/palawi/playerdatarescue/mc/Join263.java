@@ -1,6 +1,8 @@
 package fr.palawi.playerdatarescue.mc;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.serialization.Dynamic;
+import fr.palawi.playerdatarescue.core.ModInfo;
 import fr.palawi.playerdatarescue.core.data.CoreValues;
 import fr.palawi.playerdatarescue.core.incident.Incident;
 import fr.palawi.playerdatarescue.core.nbt.NbtCompound;
@@ -8,8 +10,6 @@ import fr.palawi.playerdatarescue.core.recurring.RecurringIssues;
 import fr.palawi.playerdatarescue.core.rescue.RescueTarget;
 import fr.palawi.playerdatarescue.mixin.PlayerListAccess;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -17,6 +17,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.MinecraftServer;
@@ -27,6 +28,7 @@ import net.minecraft.server.network.config.PrepareSpawnTask;
 import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.LevelData;
@@ -189,31 +191,36 @@ public final class Join263 implements GameJoin {
     }
 
     @Override
-    public List<NbtCompound> dropAtFeet(List<NbtCompound> stacks) {
+    public boolean dropAtFeet(NbtCompound stack, Optional<Integer> dataVersion) {
         ServerPlayer player = server.getPlayerList().getPlayer(id());
         if (player == null) {
-            return stacks;
+            return false;
         }
-        List<NbtCompound> unread = new ArrayList<>();
-        for (NbtCompound stack : stacks) {
-            ItemStack item;
-            try {
-                item = ItemStack.CODEC
-                        .parse(RegistryOps.create(NbtOps.INSTANCE, player.registryAccess()), GameNbt.toGame(stack))
-                        .result()
-                        .orElse(ItemStack.EMPTY);
-            } catch (RuntimeException e) {
-                item = ItemStack.EMPTY;
-            }
-            if (item.isEmpty()) {
-                unread.add(stack);
-                continue;
-            }
-            ItemEntity entity = new ItemEntity(player.level(), player.getX(), player.getY(), player.getZ(), item);
-            entity.setNoPickUpDelay();
-            player.level().addFreshEntity(entity);
+        ItemStack item;
+        try {
+            int current = SharedConstants.getCurrentVersion().dataVersion().version();
+            Tag tag = server.getFixerUpper()
+                    .update(
+                            References.ITEM_STACK,
+                            new Dynamic<>(NbtOps.INSTANCE, (Tag) GameNbt.toGame(stack)),
+                            dataVersion.orElse(current),
+                            current)
+                    .getValue();
+            item = ItemStack.CODEC
+                    .parse(RegistryOps.create(NbtOps.INSTANCE, player.registryAccess()), tag)
+                    .result()
+                    .orElse(ItemStack.EMPTY);
+        } catch (RuntimeException e) {
+            LOGGER.error("[{}] the game failed to read a restored stack", ModInfo.MOD_ID, e);
+            return false;
         }
-        return unread;
+        if (item.isEmpty()) {
+            return false;
+        }
+        ItemEntity entity = new ItemEntity(player.level(), player.getX(), player.getY(), player.getZ(), item);
+        entity.setNoPickUpDelay();
+        player.level().addFreshEntity(entity);
+        return true;
     }
 
     @Override
