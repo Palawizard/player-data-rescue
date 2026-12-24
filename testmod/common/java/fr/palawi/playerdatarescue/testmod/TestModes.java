@@ -21,7 +21,7 @@ import java.util.WeakHashMap;
 public final class TestModes {
     public static final String LOG_PREFIX = "[pdrtest] ";
 
-    /** After each save, rename the item in inventory slot 17 to an id from a mod that is not installed. */
+    /** After each save, rename every stack of bricks of the player to an id from a mod that is not installed. */
     public static final String RENAME_ITEM = "rename-item";
     /** After each save, rename every active effect to an id from a mod that is not installed. */
     public static final String RENAME_EFFECT = "rename-effect";
@@ -64,6 +64,11 @@ public final class TestModes {
     public static final String REMOVED_VEHICLE = REMOVED_NAMESPACE + ":cart";
     public static final String REMOVED_DATA = REMOVED_NAMESPACE + ":energy";
     public static final String ATTACHMENT_ID = "pdrtest:broken";
+    /** Fabric: a key this mod writes with every player although no mod has its namespace as an id. */
+    public static final String KEPT_KEY = "pdrtest_alias:kept";
+    /** Where Fabric API keeps its attachments; on Fabric, {@link #REMOVED_KEY} fills it too. */
+    public static final String FABRIC_ATTACHMENTS = "fabric:attachments";
+
     public static final int INVENTORY_SLOT = 17;
 
     /** The compound where this loader keeps the data of mods; empty when they write to the root. */

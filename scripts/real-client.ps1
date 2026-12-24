@@ -251,7 +251,7 @@ function Invoke-RealClientScenario {
     $client = Start-RealClient -Launcher $Context.Launcher -Root $Context.Root -Version $Context.Version -JavaExe $javaExe `
         -Name $player -GameDir (Join-Path $Context.RunRoot $player) -Port $ServerPort
     try {
-        if (-not (Wait-ForLog -Offset $joinOffset -Pattern "\[playerdatarescue\] rescued $player " -Seconds 300)) {
+        if (-not (Wait-ForLog -Offset $joinOffset -Pattern "\[playerdatarescue\] (rescued $player |$player joined, but the game could not load )" -Seconds 300)) {
             $problems += "$id (real client): no rescue of $player in the server log."
         } else {
             Start-Sleep -Seconds $realClientStaySeconds

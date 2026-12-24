@@ -70,22 +70,25 @@ public final class SaveMutator {
     }
 
     private static void renameItem(String playerName, CompoundTag root) {
-        ListTag inventory = root.getList("Inventory", Tag.TAG_COMPOUND);
-        for (int i = 0; i < inventory.size(); i++) {
-            CompoundTag entry = inventory.getCompound(i);
-            if (entry.getByte("Slot") == TestModes.INVENTORY_SLOT) {
-                String before = entry.getString("id");
-                entry.putString("id", TestModes.REMOVED_ITEM);
-                LOGGER.info(
-                        "{}renamed the item in slot 17 of {} from {} to {}",
-                        TestModes.LOG_PREFIX,
-                        playerName,
-                        before,
-                        TestModes.REMOVED_ITEM);
-                return;
+        for (String container : new String[] {"Inventory", "EnderItems"}) {
+            ListTag stacks = root.getList(container, Tag.TAG_COMPOUND);
+            for (int i = 0; i < stacks.size(); i++) {
+                CompoundTag entry = stacks.getCompound(i);
+                renameBrick(playerName, entry, container + " slot " + (entry.getByte("Slot") & 0xff));
             }
         }
-        LOGGER.warn("{}{} has no item in slot 17", TestModes.LOG_PREFIX, playerName);
+    }
+
+    private static void renameBrick(String playerName, CompoundTag stack, String where) {
+        if (stack.getString("id").equals("minecraft:brick")) {
+            stack.putString("id", TestModes.REMOVED_ITEM);
+            LOGGER.info(
+                    "{}renamed the bricks in {} of {} to {}",
+                    TestModes.LOG_PREFIX,
+                    where,
+                    playerName,
+                    TestModes.REMOVED_ITEM);
+        }
     }
 
     private static void renameNestedItem(String playerName, CompoundTag root) {
@@ -119,6 +122,10 @@ public final class SaveMutator {
         if (!TestModes.modDataKey.isEmpty()) {
             holder = root.getCompound(TestModes.modDataKey);
             root.put(TestModes.modDataKey, holder);
+        } else {
+            CompoundTag attachments = root.getCompound(TestModes.FABRIC_ATTACHMENTS);
+            attachments.putInt(TestModes.REMOVED_DATA, 42);
+            root.put(TestModes.FABRIC_ATTACHMENTS, attachments);
         }
         holder.putInt(TestModes.REMOVED_DATA, 42);
         LOGGER.info("{}added {} to the data of {}", TestModes.LOG_PREFIX, TestModes.REMOVED_DATA, playerName);

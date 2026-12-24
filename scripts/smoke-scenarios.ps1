@@ -7,8 +7,8 @@
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 # Uses from prod-smoke.ps1: $band, $BandId, $Loader, $serverDir, $javaExe, $ServerPort,
 # $RconPort, $rconPassword, and Invoke-Rcon (smoke-helpers.ps1).
-# S13 and S14 also check the recurring record (smoke-recurring.ps1), and S7 and S16 restore what
-# was set aside (smoke-restore.ps1).
+# S13 and S14 also check the recurring record (smoke-recurring.ps1), S7 and S16 restore what was
+# set aside (smoke-restore.ps1), and smoke-drops.ps1 has more checks of the silent drops.
 # Proof is a test mod log line expected while preparing; JoinProof is expected at each
 # later join, so a scenario cannot pass without the failure it is meant to cause. After the
 # scenarios, Invoke-TeleportCheck checks that the join client keeps a teleported player loaded.
@@ -20,6 +20,8 @@
 $rconAnswers = @{
     Item     = '^Replaced (a slot|1 slot\(s\)) on {0} with \[Brick\]'
     Box      = '^Replaced (a slot|1 slot\(s\)) on {0} with \[Shulker Box\]'
+    AnyItem  = '^Replaced (a slot|1 slot\(s\)) on {0} with \[.+\]'
+    Enchant  = '^Applied enchantment Sharpness III to {0}''s item'
     Effect   = '^Applied effect Speed to {0}'
     Summon   = '^Summoned new Minecart'
     Ride     = '^{0} started riding Minecart'
@@ -41,8 +43,10 @@ $shulkerBox1201 = 'minecraft:shulker_box{BlockEntityTag:{Items:[{Slot:0b,id:"min
 
 $scenarioDefinitions = @(
     @{ Id = 'S1'; Player = 'S1Bot'; Prepare = @('rename-item'); Join = @('');
-        Setup = @(@{ Command = 'item replace entity S1Bot container.17 with minecraft:brick 12'; Answer = (Get-RconAnswer Item S1Bot) }); Proof = 'renamed the item in slot 17 of S1Bot' }
-    @{ Id = 'S2'; Player = 'S2Bot'; Prepare = @('attach'); Join = @('attach,attachment-throws'); Setup = @(); Operator = $true;
+        Setup = @(@{ Command = 'item replace entity S1Bot container.17 with minecraft:brick 12'; Answer = (Get-RconAnswer Item S1Bot) }); Proof = 'renamed the bricks in Inventory slot 17 of S1Bot' }
+    # The item of a removed mod is dropped during the rescue of the attachment: one incident holds both.
+    @{ Id = 'S2'; Player = 'S2Bot'; Prepare = @('attach,rename-item'); Join = @('attach,attachment-throws'); Operator = $true;
+        Setup = @(@{ Command = 'item replace entity S2Bot container.17 with minecraft:brick 12'; Answer = (Get-RconAnswer Item S2Bot) });
         Proof = 'saved attachment pdrtest:broken of S2Bot as int'; JoinProof = 'pdrtest: deliberate failure: reading attachment pdrtest:broken of S2Bot' }
     @{ Id = 'S3'; Player = 'S3Bot'; Prepare = @('rename-effect'); Join = @('');
         Setup = @(@{ Command = 'effect give S3Bot minecraft:speed 600'; Answer = (Get-RconAnswer Effect S3Bot) }); Proof = 'renamed 1 effect\(s\) of S3Bot' }
@@ -56,16 +60,28 @@ $scenarioDefinitions = @(
         JoinProof = 'pdrtest: deliberate failure: placement of S11Bot' }
     @{ Id = 'S11new'; Player = 'S11NewBot'; Prepare = @(); Join = @('throw-on-placement'); Setup = @(); Proof = '';
         JoinProof = 'pdrtest: deliberate failure: placement of S11NewBot' }
-    @{ Id = 'S12'; Player = 'S12Bot'; Prepare = @(''); Join = @('', '', ''); Setup = @(); Proof = '' }
+    # Something in every place that is checked for lost data, so a false alarm would show here.
+    @{ Id = 'S12'; Player = 'S12Bot'; Prepare = @(''); Join = @('', '', ''); Proof = '';
+        Setup = @(@{ Command = 'item replace entity S12Bot weapon.mainhand with minecraft:diamond_sword'; Answer = (Get-RconAnswer AnyItem S12Bot) },
+            @{ Command = 'enchant S12Bot minecraft:sharpness 3'; Answer = (Get-RconAnswer Enchant S12Bot) },
+            @{ Command = 'item replace entity S12Bot armor.chest with minecraft:diamond_chestplate'; Answer = (Get-RconAnswer AnyItem S12Bot) },
+            @{ Command = 'item replace entity S12Bot weapon.offhand with minecraft:shield'; Answer = (Get-RconAnswer AnyItem S12Bot) },
+            @{ Command = 'item replace entity S12Bot enderchest.0 with minecraft:brick 4'; Answer = (Get-RconAnswer Item S12Bot) },
+            @{ Command = "item replace entity S12Bot container.17 with $shulkerBox"; Command1201 = "item replace entity S12Bot container.17 with $shulkerBox1201"; Answer = (Get-RconAnswer Box S12Bot) },
+            @{ Command = 'effect give S12Bot minecraft:speed 600'; Answer = (Get-RconAnswer Effect S12Bot) }) }
     @{ Id = 'S13'; Player = 'S13Bot'; Prepare = @('unreadable-attachment'); Setup = @(); Operator = $true;
         Join = @('unreadable-attachment', 'unreadable-attachment', 'unreadable-attachment', 'unreadable-attachment');
         Proof = 'saved attachment pdrtest:broken of S13Bot as unreadable'; JoinProof = 'pdrtest: deliberate failure: attachment pdrtest:broken of S13Bot cannot read back' }
     @{ Id = 'S14'; Player = 'S13Bot'; Prepare = @(); Join = @(''); Setup = @(); Proof = '' }
     @{ Id = 'S15'; Player = 'S15Bot'; Prepare = @('attach'); Join = @('attach,placement-rejects-attachment'); Setup = @();
         Proof = 'saved attachment pdrtest:broken of S15Bot as int'; JoinProof = 'pdrtest: deliberate failure: placement of S15Bot with attachment pdrtest:broken' }
-    # S17 and S18 in one join: an item of a removed mod inside a container, and data of a removed mod.
-    @{ Id = 'S17'; Player = 'S17Bot'; Prepare = @('rename-nested-item,removed-key'); Join = @('');
-        Setup = @(@{ Command = "item replace entity S17Bot container.17 with $shulkerBox"; Command1201 = "item replace entity S17Bot container.17 with $shulkerBox1201"; Answer = (Get-RconAnswer Box S17Bot) });
+    # S17 and S18 in one join: an item of a removed mod inside a container, on the head, in the
+    # offhand and in the ender chest, and data of a removed mod.
+    @{ Id = 'S17'; Player = 'S17Bot'; Prepare = @('rename-item,rename-nested-item,removed-key'); Join = @('');
+        Setup = @(@{ Command = 'item replace entity S17Bot armor.head with minecraft:brick 2'; Answer = (Get-RconAnswer Item S17Bot) },
+            @{ Command = 'item replace entity S17Bot weapon.offhand with minecraft:brick 3'; Answer = (Get-RconAnswer Item S17Bot) },
+            @{ Command = 'item replace entity S17Bot enderchest.0 with minecraft:brick 4'; Answer = (Get-RconAnswer Item S17Bot) },
+            @{ Command = "item replace entity S17Bot container.17 with $shulkerBox"; Command1201 = "item replace entity S17Bot container.17 with $shulkerBox1201"; Answer = (Get-RconAnswer Box S17Bot) });
         Proof = 'renamed the first item inside slot 17 of S17Bot from minecraft:brick[\s\S]*added pdrtest_removed:energy to the data of S17Bot' }
 )
 
@@ -95,9 +111,9 @@ $playerMessage = 'Some of your saved data could not be loaded and was set aside.
 $expectedIncidents = @{
     'S1' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.17'); Suspect = 'pdrtest_removed'; Message = $playerMessage;
         Report = 'reinstall pdrtest_removed, then run' }
-    'S2' = @{ Count = 1; Trigger = 'T1'; Outcome = 'rescued'; Entries = @('attachment.pdrtest:broken'); Suspect = 'pdrtest'; Message = $playerMessage }
-    'S2/fabric' = @{ Count = 1; Trigger = 'T1'; Outcome = 'rescued'; Entries = @('key.pdrtest:broken'); Suspect = 'pdrtest'; Message = $playerMessage }
-    'S2/neoforge' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('attachment.pdrtest:broken'); Suspect = 'pdrtest'; Message = $playerMessage }
+    'S2' = @{ Count = 1; Trigger = 'T1'; Outcome = 'rescued'; Entries = @('attachment.pdrtest:broken', 'inv.17'); Suspect = 'pdrtest'; Message = $playerMessage }
+    'S2/fabric' = @{ Count = 1; Trigger = 'T1'; Outcome = 'rescued'; Entries = @('key.pdrtest:broken', 'inv.17'); Suspect = 'pdrtest'; Message = $playerMessage }
+    'S2/neoforge' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('attachment.pdrtest:broken', 'inv.17'); Suspect = 'pdrtest'; Message = $playerMessage }
     'S3' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('effect.pdrtest_removed:poison_cloud'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
     # Fabric 1.20.1 saves an effect as a number only, so nothing names its mod.
     'S3/1.20-1.20.1/fabric' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('effect.250'); Message = $playerMessage }
@@ -127,10 +143,14 @@ $expectedIncidents = @{
     'S15/neoforge' = @{ Count = 1; Trigger = 'T3'; Outcome = 'minimal_profile'; Includes = 'section.neoforge:attachments'; Suspect = 'pdrtest'; Message = $playerMessage;
         Report = 'could not join even with the broken parts set aside' }
     # 1.20.1 keeps the content of an item as it is, so the shulker box loses nothing there.
-    'S17' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.17', 'attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
-    'S17/fabric' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.17', 'key.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
-    'S17/1.20-1.20.1/forge' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
-    'S17/1.20-1.20.1/fabric' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('key.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
+    'S17/1.21-1.21.4/forge' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.17', 'inv.103', 'inv.150', 'ender.0', 'attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
+    'S17/1.21-1.21.4/neoforge' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.17', 'inv.103', 'inv.150', 'ender.0', 'attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
+    'S17/1.21-1.21.4/fabric' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.17', 'inv.103', 'inv.150', 'ender.0', 'key.pdrtest_removed:energy', 'attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
+    'S17/26.3/forge' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.17', 'equip.head', 'equip.offhand', 'ender.0', 'attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
+    'S17/26.3/neoforge' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.17', 'equip.head', 'equip.offhand', 'ender.0', 'attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
+    'S17/26.3/fabric' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.17', 'equip.head', 'equip.offhand', 'ender.0', 'key.pdrtest_removed:energy', 'attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
+    'S17/1.20-1.20.1/forge' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.103', 'inv.150', 'ender.0', 'attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
+    'S17/1.20-1.20.1/fabric' = @{ Count = 1; Trigger = 'T4'; Outcome = 'rescued'; Entries = @('inv.103', 'inv.150', 'ender.0', 'key.pdrtest_removed:energy', 'attachment.pdrtest_removed:energy'); Suspect = 'pdrtest_removed'; Message = $playerMessage }
 }
 
 # SPEC.md scenario S12: the time this mod's hooks take on a normal join, logged when the server
@@ -272,6 +292,13 @@ function Get-PlayerIncidents {
     return @(Get-ChildItem -LiteralPath $dir -Directory | Sort-Object Name)
 }
 
+function Get-PlayerDataFolder {
+    # 26.3 moved the player files from playerdata/ to players/data/.
+    $folder = Join-Path $serverDir 'smokeworld/players/data'
+    if (Test-Path -LiteralPath $folder) { return $folder }
+    return Join-Path $serverDir 'smokeworld/playerdata'
+}
+
 function Save-ScenarioFixtures {
     # Real files for the core tests (core/src/test/resources/fixtures/README.md): the player files
     # as the game and the test mod left them before the scenario joins.
@@ -279,9 +306,7 @@ function Save-ScenarioFixtures {
     $target = Join-Path $ProjectRoot "build/prod-smoke/fixtures/$BandId-$Loader/$ScenarioId"
     New-Item -ItemType Directory -Path $target -Force | Out-Null
     $uuid = Get-OfflineUuid -Name $Player
-    # 26.3 moved the player files from playerdata/ to players/data/.
-    $dataDir = Join-Path $serverDir 'smokeworld/players/data'
-    if (-not (Test-Path -LiteralPath $dataDir)) { $dataDir = Join-Path $serverDir 'smokeworld/playerdata' }
+    $dataDir = Get-PlayerDataFolder
     foreach ($suffix in '.dat', '.dat_old') {
         $file = Join-Path $dataDir "$uuid$suffix"
         if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination (Join-Path $target "$Player$suffix") -Force }
@@ -322,6 +347,7 @@ function Test-ScenarioIncidents {
                 $problems += "$id $($folder.Name): set aside [$($entries -join ', ')], expected only [$($expected.Entries -join ', ')]."
             }
             foreach ($entry in $report.entries) {
+                if (-not $entry.payload) { $problems += "$id $($folder.Name): $($entry.id) names no payload file."; continue }
                 $payload = Join-Path $folder.FullName $entry.payload
                 if (-not (Test-Path -LiteralPath $payload)) { $problems += "$id $($folder.Name): no payload file $payload." }
             }
@@ -330,7 +356,7 @@ function Test-ScenarioIncidents {
             $entry = @($report.entries | Where-Object { $_.id -eq $expected.Includes }) | Select-Object -First 1
             if (-not $entry) {
                 $problems += "$id $($folder.Name): set aside [$(@($report.entries | ForEach-Object { $_.id }) -join ', ')], none is $($expected.Includes)."
-            } elseif (-not (Test-Path -LiteralPath (Join-Path $folder.FullName $entry.payload))) {
+            } elseif (-not $entry.payload -or -not (Test-Path -LiteralPath (Join-Path $folder.FullName $entry.payload))) {
                 $problems += "$id $($folder.Name): no payload file for $($expected.Includes)."
             }
         }
@@ -645,20 +671,14 @@ function Invoke-SmokeScenarios {
             if ($scenarioServer.HasExited) { break }
         }
     }
-    try {
-        $summary += Invoke-ReinstallCheck
-    } catch {
-        $failures += $_.Exception.Message
-    }
-    try {
-        $summary += Invoke-RestoreCheck
-    } catch {
-        $failures += $_.Exception.Message
-    }
-    try {
-        $summary += Invoke-TeleportCheck
-    } catch {
-        $failures += $_.Exception.Message
+    # Invoke-ReinstallCheck brings the removed item back until the server stops, so the checks that
+    # need it missing run before, and the ones that need it back run after.
+    foreach ($check in 'Invoke-OlderDataCheck', 'Invoke-UnwritableIncidentCheck', 'Invoke-ReinstallCheck', 'Invoke-DropAtFeetCheck', 'Invoke-RestoreCheck', 'Invoke-TeleportCheck') {
+        try {
+            $summary += & $check
+        } catch {
+            $failures += $_.Exception.Message
+        }
     }
     $script:incidentSnapshot = Get-IncidentSnapshot
     Write-Host "Failure scenarios on $BandId/${Loader}:"

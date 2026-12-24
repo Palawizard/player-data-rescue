@@ -384,6 +384,9 @@ try {
             @{ Kind = 'Item'; Player = 'S16Bot'; Answer = 'Replaced 1 slot(s) on S16Bot with [Brick]' }
             @{ Kind = 'Box'; Player = 'S17Bot'; Answer = 'Replaced a slot on S17Bot with [Shulker Box]' }
             @{ Kind = 'Box'; Player = 'S17Bot'; Answer = 'Replaced 1 slot(s) on S17Bot with [Shulker Box]' }
+            @{ Kind = 'AnyItem'; Player = 'S12Bot'; Answer = 'Replaced a slot on S12Bot with [Diamond Chestplate]' }
+            @{ Kind = 'AnyItem'; Player = 'S12Bot'; Answer = 'Replaced 1 slot(s) on S12Bot with [Diamond Sword]' }
+            @{ Kind = 'Enchant'; Player = 'S12Bot'; Answer = "Applied enchantment Sharpness III to S12Bot's item" }
             @{ Kind = 'Effect'; Player = 'S3Bot'; Answer = 'Applied effect Speed to S3Bot' }
             @{ Kind = 'Summon'; Player = 'S4Bot'; Answer = 'Summoned new Minecart' }
             @{ Kind = 'Ride'; Player = 'S4Bot'; Answer = 'S4Bot started riding Minecart' }
@@ -415,6 +418,7 @@ try {
     & {
         . (Join-Path $PSScriptRoot 'smoke-scenarios.ps1')
         . (Join-Path $PSScriptRoot 'smoke-restore.ps1')
+        . (Join-Path $PSScriptRoot 'smoke-drops.ps1')
         $serverDir = $dir
         $ProjectRoot = $dir
         $Loader = 'fabric'
@@ -489,7 +493,7 @@ try {
     $gameCommand = '^["'']?(op |gamemode |save-all|item |effect )|run (tp|summon|ride) '
     $gameCalls = @()
     $unchecked = @()
-    foreach ($file in 'smoke-scenarios.ps1', 'smoke-restore.ps1', 'real-client.ps1') {
+    foreach ($file in 'smoke-scenarios.ps1', 'smoke-restore.ps1', 'smoke-drops.ps1', 'real-client.ps1') {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $file), [ref]$null, [ref]$null)
         $calls = $ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Invoke-RconCommand') }, $true)
         foreach ($call in $calls) {

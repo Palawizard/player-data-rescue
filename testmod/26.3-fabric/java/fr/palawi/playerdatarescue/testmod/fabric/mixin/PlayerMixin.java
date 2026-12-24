@@ -22,6 +22,7 @@ abstract class PlayerMixin {
 
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
     private void pdrtest$write(ValueOutput output, CallbackInfo ci) {
+        output.putInt(TestModes.KEPT_KEY, 1);
         boolean unreadable = TestModes.has(pdrtest$name(), TestModes.UNREADABLE_ATTACHMENT);
         PDRTEST_LOGGER.info(
                 "{}saved attachment {} of {} as {}",

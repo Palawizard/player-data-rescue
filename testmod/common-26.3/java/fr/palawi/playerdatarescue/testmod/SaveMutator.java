@@ -69,22 +69,29 @@ public final class SaveMutator {
     }
 
     private static void renameItem(String playerName, CompoundTag root) {
-        ListTag inventory = root.getListOrEmpty("Inventory");
-        for (int i = 0; i < inventory.size(); i++) {
-            CompoundTag entry = inventory.getCompoundOrEmpty(i);
-            if (entry.getByteOr("Slot", (byte) -1) == TestModes.INVENTORY_SLOT) {
-                String before = entry.getStringOr("id", "");
-                entry.putString("id", TestModes.REMOVED_ITEM);
-                LOGGER.info(
-                        "{}renamed the item in slot 17 of {} from {} to {}",
-                        TestModes.LOG_PREFIX,
-                        playerName,
-                        before,
-                        TestModes.REMOVED_ITEM);
-                return;
+        for (String container : new String[] {"Inventory", "EnderItems"}) {
+            ListTag stacks = root.getListOrEmpty(container);
+            for (int i = 0; i < stacks.size(); i++) {
+                CompoundTag entry = stacks.getCompoundOrEmpty(i);
+                renameBrick(playerName, entry, container + " slot " + (entry.getByteOr("Slot", (byte) -1) & 0xff));
             }
         }
-        LOGGER.warn("{}{} has no item in slot 17", TestModes.LOG_PREFIX, playerName);
+        CompoundTag equipment = root.getCompoundOrEmpty("equipment");
+        for (String slot : equipment.keySet()) {
+            renameBrick(playerName, equipment.getCompoundOrEmpty(slot), "equipment slot " + slot);
+        }
+    }
+
+    private static void renameBrick(String playerName, CompoundTag stack, String where) {
+        if (stack.getStringOr("id", "").equals("minecraft:brick")) {
+            stack.putString("id", TestModes.REMOVED_ITEM);
+            LOGGER.info(
+                    "{}renamed the bricks in {} of {} to {}",
+                    TestModes.LOG_PREFIX,
+                    where,
+                    playerName,
+                    TestModes.REMOVED_ITEM);
+        }
     }
 
     private static void renameNestedItem(String playerName, CompoundTag root) {
@@ -118,6 +125,10 @@ public final class SaveMutator {
         if (!TestModes.modDataKey.isEmpty()) {
             holder = root.getCompoundOrEmpty(TestModes.modDataKey);
             root.put(TestModes.modDataKey, holder);
+        } else {
+            CompoundTag attachments = root.getCompoundOrEmpty(TestModes.FABRIC_ATTACHMENTS);
+            attachments.putInt(TestModes.REMOVED_DATA, 42);
+            root.put(TestModes.FABRIC_ATTACHMENTS, attachments);
         }
         holder.putInt(TestModes.REMOVED_DATA, 42);
         LOGGER.info("{}added {} to the data of {}", TestModes.LOG_PREFIX, TestModes.REMOVED_DATA, playerName);

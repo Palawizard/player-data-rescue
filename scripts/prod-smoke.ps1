@@ -32,6 +32,7 @@ param(
 . (Join-Path $PSScriptRoot 'smoke-scenarios.ps1')
 . (Join-Path $PSScriptRoot 'smoke-recurring.ps1')
 . (Join-Path $PSScriptRoot 'smoke-restore.ps1')
+. (Join-Path $PSScriptRoot 'smoke-drops.ps1')
 . (Join-Path $PSScriptRoot 'real-client.ps1')
 
 if ($RealClient -and $SkipScenarios) { throw '-RealClient needs the scenarios: drop -SkipScenarios.' }
