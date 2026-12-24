@@ -3,9 +3,9 @@
 # Works on Windows PowerShell 5.1 and on PowerShell 7.
 # Uses from smoke-scenarios.ps1: Invoke-PrepareJoin, Invoke-RconCommand, Get-RconAnswer,
 # Set-PlayerModes, Start-JoinBot, Wait-JoinBot, Wait-JoinBotAfterFailure, Wait-ForLog,
-# Get-LatestLogLength, Get-LogSince, Get-PlayerIncidents, Get-PlayerDataFolder, Get-OfflineUuid;
-# $shulkerBox, $shulkerBox1201; from smoke-restore.ps1: Invoke-RestoreJoin, Get-IncidentReport,
-# Get-EntryStatus; from smoke-recurring.ps1: Get-RecurringKey.
+# Get-LatestLogLength, Get-LogSince, Get-PlayerIncidents, Get-PlayerDataFolder, Get-OfflineUuid,
+# Get-PlayerPosition, $shulkerBox, $shulkerBox1201; from smoke-restore.ps1: Invoke-RestoreJoin,
+# Get-IncidentReport, Get-EntryStatus; from smoke-recurring.ps1: Get-RecurringKey.
 
 function Invoke-OlderDataCheck {
     # The player file of a 1.20.1 server, with an item of a removed mod in slot 17: the game
@@ -82,14 +82,16 @@ function Invoke-FullInventoryJoin {
         if (-not (Wait-ForLog -Offset $offset -Pattern "$player\[[^\]]*\] logged in")) { throw "S17: $player never logged in." }
         Start-Sleep -Seconds 1
         $slot = (Invoke-RconCommand -Command "data get entity $player Inventory[{Slot:17b}]").Trim()
+        # Selectors want a point in every locale.
+        $at = Get-PlayerPosition -Player $player
+        $x, $y, $z = $at.X, $at.Y, $at.Z | ForEach-Object { $_.ToString([Globalization.CultureInfo]::InvariantCulture) }
         $dropped = @{}
         $content = @{ 'minecraft:brick' = ''; 'minecraft:shulker_box' = '' }
         if ($band.compileTarget -ne '1.20.1') {
             $content['minecraft:shulker_box'] = ',components:{"minecraft:container":[{slot:0,item:{id:"minecraft:brick",count:12}},{slot:1,item:{id:"minecraft:diamond",count:3}}]}'
         }
         foreach ($item in 'minecraft:brick', 'minecraft:shulker_box') {
-            # An "execute if" that does not match answers "Test failed".
-            $answer = (Invoke-RconCommand -Command "execute at $player if entity @e[type=minecraft:item,distance=..6,nbt={Item:{id:`"$item`"$($content[$item])}}]").Trim()
+            $answer = (Invoke-RconCommand -Command "execute if entity @e[type=minecraft:item,x=$x,y=$y,z=$z,distance=..6,nbt={Item:{id:`"$item`"$($content[$item])}}]" -Pattern 'count: \d+|Test failed').Trim()
             $dropped[$item] = $(if ($answer -match 'count: (\d+)') { [int]$Matches[1] } else { 0 })
         }
         if ($Fill) {

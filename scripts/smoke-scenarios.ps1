@@ -427,6 +427,16 @@ function Invoke-PrepareJoin {
     return $offset
 }
 
+function Get-PlayerPosition {
+    # Checks at a player's place name its coordinates instead of using "execute at": a condition or
+    # a command that fails under it answers nothing, and Forge sends no packet for an empty answer
+    # from 1.21 on, so the read would time out.
+    param([string]$Player)
+    $answer = Invoke-RconCommand -Command "data get entity $Player Pos" -Pattern '\[-?[\d.]+(E-?\d+)?d, -?[\d.]+(E-?\d+)?d, -?[\d.]+(E-?\d+)?d\]'
+    $values = @([regex]::Matches($answer, '-?[\d.]+(E-?\d+)?(?=d[,\]])') | ForEach-Object { [double]::Parse($_.Value, [Globalization.CultureInfo]::InvariantCulture) })
+    return @{ X = $values[0]; Y = $values[1]; Z = $values[2] }
+}
+
 function Invoke-TeleportCheck {
     # The join client reports its position after a teleport. Without that report, 1.20.1 and
     # 1.21.1 keep tracking the player at its join position, and the destination unloads once the
@@ -451,6 +461,8 @@ function Invoke-TeleportCheck {
         Invoke-RconCommand -Command "gamemode creative $player" -Pattern (Get-RconAnswer GameMode $player) | Out-Null
         $teleported = (Invoke-RconCommand -Command "execute at $player run tp $player ~1000 100 ~" -Pattern (Get-RconAnswer Teleport $player)).Trim()
         $start = Get-Date
+        $at = Get-PlayerPosition -Player $player
+        $x, $y, $z = $at.X, $at.Y, $at.Z | ForEach-Object { [int][Math]::Floor($_) }
         while (((Get-Date) - $start).TotalSeconds -lt 24) {
             Start-Sleep -Seconds 2
             Assert-ScenarioTime
@@ -458,12 +470,10 @@ function Invoke-TeleportCheck {
             if ($seconds -lt 8) { continue }
             $elapsed = [int][Math]::Floor($seconds)
             $checks++
-            # A command that fails under execute answers nothing over RCON.
-            $answer = (Invoke-RconCommand -Command "execute at $player if loaded ~ ~-1 ~").Trim()
+            $answer = (Invoke-RconCommand -Command "execute if loaded $x $($y - 1) $z").Trim()
             if ($answer -notmatch 'Test passed') { $unloaded += "+${elapsed}s" }
         }
-        $filled = (Invoke-RconCommand -Command "execute at $player run fill ~-8 ~-1 ~-8 ~7 ~-1 ~7 minecraft:glass").Trim()
-        if (-not $filled) { $filled = '(no answer: the fill failed)' }
+        $filled = (Invoke-RconCommand -Command "fill $($x - 8) $($y - 1) $($z - 8) $($x + 7) $($y - 1) $($z + 7) minecraft:glass").Trim()
         $position = (Invoke-RconCommand -Command "data get entity $player Pos").Trim()
     } catch {
         $failure = $_
