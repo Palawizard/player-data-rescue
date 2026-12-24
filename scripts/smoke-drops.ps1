@@ -101,6 +101,10 @@ function Invoke-FullInventoryJoin {
             $dropped[$item] = $(if ($answer -match 'count: (\d+)') { [int]$Matches[1] } else { 0 })
         }
         if ($Fill) {
+            # A closed room around the player: on a slope, a dropped stack slides out of the reach of
+            # the count above (seen on 26.3 next to a cliff over water).
+            $bx, $by, $bz = $at.X, $at.Y, $at.Z | ForEach-Object { [int][Math]::Floor($_) }
+            Invoke-RconCommand -Command "fill $($bx - 2) $($by - 1) $($bz - 2) $($bx + 2) $($by + 3) $($bz + 2) minecraft:glass hollow" -Pattern 'Successfully filled' | Out-Null
             Invoke-RconCommand -Command "item replace entity $player weapon.offhand with minecraft:dirt 64" -Pattern (Get-RconAnswer AnyItem $player) | Out-Null
             # 36 stacks fill what is left of the main inventory; the rest lands on the ground.
             Invoke-RconCommand -Command "give $player minecraft:dirt 2304" -Pattern "^Gave 2304 \[Dirt\] to $player" | Out-Null
