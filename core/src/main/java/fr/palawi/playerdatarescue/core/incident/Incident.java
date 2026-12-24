@@ -2,6 +2,7 @@ package fr.palawi.playerdatarescue.core.incident;
 
 import fr.palawi.playerdatarescue.core.attribution.Suspect;
 import fr.palawi.playerdatarescue.core.data.Section;
+import fr.palawi.playerdatarescue.core.data.Unit;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -35,6 +36,11 @@ public record Incident(
     /** The vehicle is all that was set aside, and vehicles cannot be restored (SPEC.md section 7.1). */
     public boolean onlyVehicle() {
         return !entries.isEmpty() && entries.stream().allMatch(e -> e.section() == Section.VEHICLE);
+    }
+
+    /** Only the original file holds this unit, so nothing can restore it. */
+    public boolean tooLarge(Unit unit) {
+        return entries.stream().anyMatch(e -> e.tooLarge() && e.id().equals(unit.id()));
     }
 
     public boolean hasQuarantinedEntries() {

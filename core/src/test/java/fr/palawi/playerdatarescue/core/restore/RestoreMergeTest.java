@@ -13,6 +13,8 @@ import fr.palawi.playerdatarescue.core.nbt.NbtValue;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Restores units taken from real player files (fixtures/README.md) into other real player files.
@@ -208,5 +210,40 @@ class RestoreMergeTest {
                 List.of(new Placed("attachment.y:energy", NbtValue.ofInt(6))),
                 result.placed().get("2"));
         assertEquals(NbtValue.ofInt(2), result.replaced().get(0).payload());
+    }
+
+    /** RestoreJoin finds a restored entry again by this id, in the data the game loads next. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "1.20.1-fabric/S1Bot.dat",
+                "1.21.1-fabric/S3Bot.dat",
+                "1.21.1-fabric/S17Bot.dat",
+                "1.21.1-neoforge/S2Bot.dat",
+                "26.3-fabric/S17Bot.dat"
+            })
+    void aRestoredUnitHasTheIdThatTheDataGivesIt(String fixture) throws Exception {
+        String container = fixture.contains("neoforge") ? "neoforge:attachments" : "ForgeCaps";
+        for (Unit wanted : PlayerData.of(Fixtures.read(fixture)).units()) {
+            if (wanted.id().equals("vehicle")) {
+                continue;
+            }
+            NbtCompound data = Fixtures.read(fixture);
+            PlayerData player = PlayerData.of(data);
+            RestoreMerge.Piece piece = piece(data, wanted.id());
+            player.units().stream()
+                    .filter(u -> u.id().equals(wanted.id()))
+                    .findFirst()
+                    .ifPresent(player::strip);
+
+            RestoreMerge.Result result = RestoreMerge.apply(player.root(), List.of(piece), container);
+
+            List<Placed> placed = result.placed().get(wanted.id());
+            assertEquals(1, placed.size(), wanted.id());
+            assertEquals(
+                    placed.get(0).tag(),
+                    unit(result.data(), placed.get(0).unitId().orElseThrow()).payload(),
+                    wanted.id());
+        }
     }
 }

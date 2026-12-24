@@ -1,7 +1,6 @@
 package fr.palawi.playerdatarescue.mc;
 
 import fr.palawi.playerdatarescue.core.ModInfo;
-import fr.palawi.playerdatarescue.core.data.Unit;
 import fr.palawi.playerdatarescue.core.incident.Incident;
 import fr.palawi.playerdatarescue.core.incident.IncidentFiles;
 import fr.palawi.playerdatarescue.core.incident.IncidentRecorder;
@@ -199,11 +198,11 @@ public final class RestoreService {
         }
     }
 
-    /** This unit of the data, or a part of it, is neither in the world nor in an incident of this join. */
-    static void missing(GameJoin join, Unit unit, boolean inPart, String reason) {
+    /** Neither the world nor an incident of this join is sure to hold these. */
+    static void missing(GameJoin join, List<RestoreJoin.Missing> missing) {
         Active active = ACTIVE.get(join.id());
         if (active != null) {
-            active.missing.add(new RestoreJoin.Missing(unit, inPart, reason));
+            active.missing.addAll(missing);
         }
     }
 
@@ -254,8 +253,10 @@ public final class RestoreService {
     private static void finish(GameJoin join, RestoreJoin.End end) {
         try {
             RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(root(join), join.id(), end);
-            List<RestoreJoin.Drop> unread = dropAtFeet(join, delivery.drops());
-            int restored = RestoreJoin.delivered(root(join), join.id(), delivery, unread);
+            List<RestoreJoin.Drop> unread = new ArrayList<>();
+            List<RestoreJoin.Drop> refused = new ArrayList<>();
+            dropAtFeet(join, delivery.drops(), unread, refused);
+            int restored = RestoreJoin.delivered(root(join), join.id(), delivery, unread, refused);
             if (restored > 0) {
                 join.tellRestored(restored);
             }
@@ -274,9 +275,12 @@ public final class RestoreService {
         }
     }
 
-    /** Returns the stacks the game could not read; a refused one is not kept, since another mod may have taken it. */
-    private static List<RestoreJoin.Drop> dropAtFeet(GameJoin join, List<RestoreJoin.Drop> drops) {
-        List<RestoreJoin.Drop> unread = new ArrayList<>();
+    /** Fills {@code unread} with the stacks the game could not read, {@code refused} with those another mod stopped. */
+    private static void dropAtFeet(
+            GameJoin join,
+            List<RestoreJoin.Drop> drops,
+            List<RestoreJoin.Drop> unread,
+            List<RestoreJoin.Drop> refused) {
         int dropped = 0;
         for (RestoreJoin.Drop drop : drops) {
             switch (join.dropAtFeet(drop.loose().stack(), drop.loose().dataVersion())) {
@@ -289,13 +293,15 @@ public final class RestoreService {
                             join.name(),
                             Snbt.write(drop.loose().stack()));
                 }
-                case REFUSED ->
+                case REFUSED -> {
+                    refused.add(drop);
                     LOGGER.warn(
                             "[{}] a restored stack of {} had no free slot, and another mod stopped or replaced its drop;"
                                     + " check that the player got it: {}",
                             ModInfo.MOD_ID,
                             join.name(),
                             Snbt.write(drop.loose().stack()));
+                }
             }
         }
         if (dropped > 0) {
@@ -305,7 +311,6 @@ public final class RestoreService {
                     join.name(),
                     dropped);
         }
-        return unread;
     }
 
     private static void forgetIfDone(Path world, UUID id) throws IOException {

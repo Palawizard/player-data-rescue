@@ -109,7 +109,8 @@ public final class Reports {
                     out.append(" (").append(entry.suspects().get(0).modId()).append(')');
                 }
                 if (entry.tooLarge()) {
-                    out.append(", too large to keep apart: only in original/");
+                    out.append(
+                            ", too large to keep apart: whole only in original/, and the player may still have a part of it");
                 }
                 out.append('\n');
             }
@@ -167,11 +168,16 @@ public final class Reports {
             default ->
                 incident.onlyVehicle()
                         ? "vehicles cannot be restored; the saved vehicle is kept in quarantine/ and original/."
-                        : mod == null
-                                ? "once the cause is fixed, run " + restore + "."
-                                : notInstalled
-                                        ? "reinstall " + mod + ", then run " + restore + "."
-                                        : "update or report " + mod + ", then run " + restore + ".";
+                        : incident.entries().stream().allMatch(QuarantineEntry::tooLarge)
+                                        && !incident.entries().isEmpty()
+                                ? "this is too large for " + restore
+                                        + "; before you put it back by hand from original/,"
+                                        + " check what the player still has."
+                                : mod == null
+                                        ? "once the cause is fixed, run " + restore + "."
+                                        : notInstalled
+                                                ? "reinstall " + mod + ", then run " + restore + "."
+                                                : "update or report " + mod + ", then run " + restore + ".";
         };
     }
 

@@ -10,6 +10,7 @@ import fr.palawi.playerdatarescue.core.incident.IncidentRecorder;
 import fr.palawi.playerdatarescue.core.incident.IncidentStore;
 import fr.palawi.playerdatarescue.core.nbt.Snbt;
 import fr.palawi.playerdatarescue.core.rescue.RescueResult;
+import fr.palawi.playerdatarescue.core.restore.Losses;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -32,7 +33,7 @@ final class DropService {
     private static final Logger LOGGER = LoggerFactory.getLogger(ModInfo.MOD_ID);
 
     private static final String UNCHECKED_REASON =
-            "it could not be checked after the join; look at what the player has before restoring it again";
+            "it could not be checked after the join, so look at what the player has first";
 
     /** The last load of each player who is joining, only when it looked odd; empty when that check failed. */
     private static final Map<UUID, Optional<LoadedPlayer>> ODD_LOADS = new HashMap<>();
@@ -152,7 +153,6 @@ final class DropService {
                         join.name(),
                         Snbt.write(unit.payload()),
                         failure));
-        found.unchecked().keySet().forEach(unit -> RestoreService.missing(join, unit, false, UNCHECKED_REASON));
         for (SilentDrops.Drop moved : found.moved()) {
             LOGGER.warn(
                     "[{}] {} joined, and {} ({}), but something moved that stack out of its slot already, so it is"
@@ -162,12 +162,8 @@ final class DropService {
                     moved.aside().failure().getMessage(),
                     moved.aside().unit().id(),
                     Snbt.write(moved.aside().unit().payload()));
-            RestoreService.missing(
-                    join,
-                    moved.aside().unit(),
-                    true,
-                    "the game lost an item inside this stack, which only the server log and this incident hold");
         }
+        RestoreService.missing(join, Losses.undecided(found, UNCHECKED_REASON));
         return new Search(player, found.drops(), found.unchecked().isEmpty());
     }
 
@@ -220,10 +216,8 @@ final class DropService {
         for (RescueResult.SetAside aside : asides) {
             Unit unit = aside.unit();
             LOGGER.error("[{}] lost {} of {}: {}", ModInfo.MOD_ID, unit.id(), join.name(), Snbt.write(unit.payload()));
-            boolean inPart = search.drops().stream().anyMatch(drop -> drop.inPart() && drop.aside() == aside);
-            RestoreService.missing(
-                    join, unit, inPart, "the game lost it again, and it could not be set aside (see the server log)");
         }
+        RestoreService.missing(join, Losses.unrecorded(asides, search.drops()));
     }
 
     /**
@@ -236,8 +230,7 @@ final class DropService {
                 continue;
             }
             Unit unit = drop.aside().unit();
-            if (incident.entries().stream()
-                    .anyMatch(entry -> entry.tooLarge() && entry.id().equals(unit.id()))) {
+            if (incident.tooLarge(unit)) {
                 LOGGER.warn(
                         "[{}] {} of {} is too large to be restored from {}, so what the game kept of it stays in its"
                                 + " slot; the whole stack is only in original/",

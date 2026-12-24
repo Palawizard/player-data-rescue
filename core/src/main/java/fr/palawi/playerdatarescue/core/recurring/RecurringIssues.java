@@ -99,8 +99,8 @@ public final class RecurringIssues {
      * sections aside, not one key. A unit counts only when the rescue singled out its mod: when one
      * failed load made it set aside the units of several mods at once, because no suspect matched,
      * it cannot tell which one broke, so none of them counts. What the game drops by itself does not
-     * count either: no mod writes it again, so it is gone from the data. A key without a namespace is its own
-     * mod here, since nothing ties it to another key.
+     * count either: no mod writes it again, so it is gone from the data. A key without a namespace
+     * is its own mod here, since nothing ties it to another key.
      */
     public static Optional<List<Failure>> failures(RescueResult result) {
         if (result.outcome() != Outcome.RESCUED) {

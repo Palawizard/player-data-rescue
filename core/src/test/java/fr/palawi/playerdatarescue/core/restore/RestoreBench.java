@@ -135,8 +135,14 @@ final class RestoreBench {
     /** @param readable whether the game can read the stacks to drop */
     List<NbtCompound> end(RestoreJoin.End end, boolean readable) throws IOException {
         RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(root, PLAYER, end);
-        restored = RestoreJoin.delivered(root, PLAYER, delivery, readable ? List.of() : delivery.drops());
+        restored = RestoreJoin.delivered(root, PLAYER, delivery, readable ? List.of() : delivery.drops(), List.of());
         return delivery.drops().stream().map(drop -> drop.loose().stack()).toList();
+    }
+
+    /** A join in the world, where another mod stops every drop. */
+    void endWithRefusedDrops() throws IOException {
+        RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(root, PLAYER, RestoreJoin.End.joined());
+        restored = RestoreJoin.delivered(root, PLAYER, delivery, List.of(), delivery.drops());
     }
 
     String sha() throws IOException {

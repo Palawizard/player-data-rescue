@@ -360,7 +360,7 @@ class RestoreJoinTest {
         assertEquals(EntryStatus.RESTORED, bench.status(incident));
         assertEquals(1, bench.restored);
         assertEquals(
-                "part of it is missing: the disk is full",
+                "part of it may be missing: the disk is full",
                 bench.entry(incident).statusReason().orElseThrow());
         assertTrue(Restorer.queue(bench.root, PLAYER, incident, "all").queued().isEmpty());
     }
@@ -436,7 +436,7 @@ class RestoreJoinTest {
             RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(bench.root, PLAYER, RestoreJoin.End.joined());
 
             int restored = RestoreJoin.delivered(
-                    bench.root, PLAYER, delivery, List.of(delivery.drops().get(1)));
+                    bench.root, PLAYER, delivery, List.of(delivery.drops().get(1)), List.of());
 
             assertEquals(1, restored);
             assertEquals(EntryStatus.RESTORED, bench.status(incident));
@@ -449,7 +449,7 @@ class RestoreJoinTest {
         pending(List.of(new Placed("inv.3", brick(3))), loose("removed:x"));
         RestoreJoin.Delivery delivery = RestoreJoin.afterJoin(bench.root, PLAYER, RestoreJoin.End.joined());
 
-        assertEquals(1, RestoreJoin.delivered(bench.root, PLAYER, delivery, delivery.drops()));
+        assertEquals(1, RestoreJoin.delivered(bench.root, PLAYER, delivery, delivery.drops(), List.of()));
 
         assertEquals(EntryStatus.RESTORED, bench.status(incident));
         assertEquals(List.of(loose("removed:x")), carry());
@@ -470,5 +470,39 @@ class RestoreJoinTest {
                 RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(RestoreBench.stackUnit(brick(3)))));
 
         assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
+    }
+
+    @Test
+    void aMinimalProfileHoldsAnEntryWhateverItsIncidentLists() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3))));
+
+        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.MINIMAL_PROFILE, List.of())
+                .missing(List.of()));
+
+        assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
+    }
+
+    @Test
+    void anEntryWithOneStackSetAsideAgainIsNotRestorableWhenTheOthersAreUnknown() throws Exception {
+        pending(List.of(new Placed("inv.3", brick(3)), new Placed("inv.4", brick(4))));
+
+        bench.end(RestoreJoin.End.rescued("20261125-090000", Outcome.RESCUED, List.of(RestoreBench.stackUnit(brick(4))))
+                .unknown("not checked"));
+
+        assertEquals(EntryStatus.SET_ASIDE_AGAIN, bench.status(incident));
+    }
+
+    @Test
+    void aDropAnotherModStoppedIsNotTriedAgainAndTheStatusSaysToLook() throws Exception {
+        Restorer.queue(bench.root, PLAYER, incident, "all");
+        bench.fillInventory();
+        bench.beforeRead();
+
+        bench.endWithRefusedDrops();
+
+        assertEquals(EntryStatus.RESTORED, bench.status(incident));
+        assertTrue(bench.entry(incident).statusReason().orElseThrow().contains("check that the player got it"));
+        assertEquals(0, bench.restored);
+        assertEquals(List.of(), carry());
     }
 }

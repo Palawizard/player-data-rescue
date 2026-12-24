@@ -288,7 +288,7 @@ public final class RestoreJoin {
                 }
             }
             item.drops().forEach(loose -> drops.add(new Drop(inData ? null : item.entry(), loose)));
-            String partly = missing.isEmpty() ? null : "part of it is missing: " + reasons(missing);
+            String partly = missing.isEmpty() ? null : "part of it may be missing: " + reasons(missing);
             if (aside) {
                 String reason = "it was set aside again in incident " + end.incident();
                 Restorer.mark(
@@ -311,9 +311,12 @@ public final class RestoreJoin {
      * The drops of {@code delivery} are in the world, except {@code unread}, which the game could
      * not read. An entry whose stacks are all unread is {@code restore_failed}: its incident still
      * holds them. Any other unread stack stays in the record, and the next join tries it again.
+     * Another mod stopped or replaced the drops in {@code refused}: they are not tried again, since
+     * that mod may have given the stack itself, and the status of the entry says to look.
      * Returns how many entries did come back.
      */
-    public static int delivered(Path root, UUID player, Delivery delivery, List<Drop> unread) throws IOException {
+    public static int delivered(Path root, UUID player, Delivery delivery, List<Drop> unread, List<Drop> refused)
+            throws IOException {
         List<RestorePending.Loose> left = new ArrayList<>();
         Set<RestoreQueue.Item> failed = new LinkedHashSet<>();
         for (Drop drop : unread) {
@@ -331,11 +334,26 @@ public final class RestoreJoin {
                     EntryStatus.RESTORE_FAILED,
                     "the game could not read it, so it was not dropped");
         }
+        Set<RestoreQueue.Item> unsure = refused.stream()
+                .map(Drop::entry)
+                .filter(entry -> entry != null && !failed.contains(entry))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        for (RestoreQueue.Item entry : unsure) {
+            Restorer.mark(
+                    root,
+                    player,
+                    entry,
+                    EntryStatus.RESTORED,
+                    "another mod stopped or replaced its drop at the player's feet; check that the player got it");
+        }
+        long notGiven = unsure.stream()
+                .filter(entry -> count(unread, entry) + count(refused, entry) == count(delivery.drops(), entry))
+                .count();
         Optional<RestorePending> pending = RestorePending.read(root, player);
         if (pending.isPresent() && pending.get().items().isEmpty()) {
             pending.get().settled(left).write(root, player);
         }
-        return delivery.restored() - failed.size();
+        return delivery.restored() - failed.size() - (int) notGiven;
     }
 
     private static long count(List<Drop> drops, RestoreQueue.Item entry) {
