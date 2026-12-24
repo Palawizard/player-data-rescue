@@ -27,6 +27,12 @@ public final class TestModes {
     public static final String RENAME_EFFECT = "rename-effect";
     /** After each save, rename the root vehicle's entity type to one from a mod that is not installed. */
     public static final String RENAME_VEHICLE = "rename-vehicle";
+    /** After each save, rename the first item inside the container in slot 17 the same way. */
+    public static final String RENAME_NESTED_ITEM = "rename-nested-item";
+    /** After each save, add mod data under a key of a mod that is not installed. */
+    public static final String REMOVED_KEY = "removed-key";
+    /** At the next save, make {@link #REMOVED_ITEM} exist, until the server stops. */
+    public static final String REINSTALL_ITEM = "reinstall-item";
     /** After each save, cut the player file in half. */
     public static final String TRUNCATE = "truncate";
     /** After each save, cut both the player file and its {@code _old} copy in half. */
@@ -56,8 +62,12 @@ public final class TestModes {
     public static final String REMOVED_ITEM = REMOVED_NAMESPACE + ":brass_ingot";
     public static final String REMOVED_EFFECT = REMOVED_NAMESPACE + ":poison_cloud";
     public static final String REMOVED_VEHICLE = REMOVED_NAMESPACE + ":cart";
+    public static final String REMOVED_DATA = REMOVED_NAMESPACE + ":energy";
     public static final String ATTACHMENT_ID = "pdrtest:broken";
     public static final int INVENTORY_SLOT = 17;
+
+    /** The compound where this loader keeps the data of mods; empty when they write to the root. */
+    public static volatile String modDataKey = "";
 
     private static final Set<Object> READ_ATTACHMENT = Collections.newSetFromMap(new WeakHashMap<>());
 

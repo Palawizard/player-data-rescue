@@ -227,10 +227,9 @@ function Test-RealClientFalls {
 # Invoke-RconCommand, Get-LatestLogLength, Wait-ForLog, Get-LogSince, Test-ScenarioIncidents,
 # Get-PlayerIncidents, Get-RconAnswer and $playerMessage.
 $realClientScenarios = @(
-    # S2 with a real client: the rescued player's message. On NeoForge the game skips the
-    # attachment itself (T4), so there is no rescue to see.
+    # S2 with a real client: the rescued player's message.
     @{ Id = 'S2'; Player = 'S2Client'; Prepare = 'attach'; Join = 'attach,attachment-throws'; Setup = @();
-        Proof = 'saved attachment pdrtest:broken of S2Client as int'; SkipOn = @('neoforge') }
+        Proof = 'saved attachment pdrtest:broken of S2Client as int' }
     # S15 with a real client: the server places the player twice on one connection, the failed
     # placement then the minimal profile, and the client only gets the second. The client must stay.
     @{ Id = 'S15'; Player = 'S15Client'; Prepare = 'attach'; Join = 'attach,placement-rejects-attachment'; Setup = @();
@@ -344,7 +343,6 @@ function Invoke-RealClientScenarios {
         Invoke-RconCommand -Command 'op OpClient' -Pattern (Get-RconAnswer Op OpClient) | Out-Null
         $rescued = @()
         foreach ($scenario in $realClientScenarios) {
-            if ($scenario.SkipOn -contains $Loader) { $summary += "$($scenario.Id) real client: skipped on $Loader (T4)"; continue }
             try {
                 $result = Invoke-RealClientScenario -Scenario $scenario -Context $Context
                 $summary += $result.Line

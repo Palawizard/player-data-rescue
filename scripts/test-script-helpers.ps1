@@ -382,6 +382,8 @@ try {
         $realAnswers = @(
             @{ Kind = 'Item'; Player = 'S1Bot'; Answer = 'Replaced a slot on S1Bot with [Brick]' }
             @{ Kind = 'Item'; Player = 'S16Bot'; Answer = 'Replaced 1 slot(s) on S16Bot with [Brick]' }
+            @{ Kind = 'Box'; Player = 'S17Bot'; Answer = 'Replaced a slot on S17Bot with [Shulker Box]' }
+            @{ Kind = 'Box'; Player = 'S17Bot'; Answer = 'Replaced 1 slot(s) on S17Bot with [Shulker Box]' }
             @{ Kind = 'Effect'; Player = 'S3Bot'; Answer = 'Applied effect Speed to S3Bot' }
             @{ Kind = 'Summon'; Player = 'S4Bot'; Answer = 'Summoned new Minecart' }
             @{ Kind = 'Ride'; Player = 'S4Bot'; Answer = 'S4Bot started riding Minecart' }
@@ -412,6 +414,7 @@ try {
     # fails too. The client, the server log and RCON are fakes here.
     & {
         . (Join-Path $PSScriptRoot 'smoke-scenarios.ps1')
+        . (Join-Path $PSScriptRoot 'smoke-restore.ps1')
         $serverDir = $dir
         $ProjectRoot = $dir
         $Loader = 'fabric'
@@ -440,7 +443,7 @@ try {
             @{ Name = 'refused save'; Run = { Save-HostDataFixture }; Refused = '^save-all'; Expect = 'refused save-all flush' }
             @{ Name = 'no host data'; Run = { Save-HostDataFixture }; MissingLine = 'host player'; Expect = 'S8: the test mod did not write the host data.' }
             @{ Name = 'refused game mode'; Run = { Invoke-TeleportCheck }; Refused = '^gamemode '; Expect = 'refused gamemode creative TpBot' }
-            @{ Name = 'restore login'; Run = { Invoke-RestoreJoin -Player 'S16Bot' }; MissingLine = 'logged in'; Expect = 'S16: S16Bot never logged in.' }
+            @{ Name = 'restore login'; Run = { Invoke-RestoreJoin -ScenarioId 'S16' -Player 'S16Bot' -Modes '' }; MissingLine = 'logged in'; Expect = 'S16: S16Bot never logged in.' }
         )
         $wrong = @()
         foreach ($case in $cases) {
@@ -486,7 +489,7 @@ try {
     $gameCommand = '^["'']?(op |gamemode |save-all|item |effect )|run (tp|summon|ride) '
     $gameCalls = @()
     $unchecked = @()
-    foreach ($file in 'smoke-scenarios.ps1', 'real-client.ps1') {
+    foreach ($file in 'smoke-scenarios.ps1', 'smoke-restore.ps1', 'real-client.ps1') {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $file), [ref]$null, [ref]$null)
         $calls = $ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Invoke-RconCommand') }, $true)
         foreach ($call in $calls) {

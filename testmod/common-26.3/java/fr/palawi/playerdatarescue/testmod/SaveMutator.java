@@ -4,10 +4,15 @@ import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Path;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.Items;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,7 +31,9 @@ public final class SaveMutator {
         try {
             boolean rename = TestModes.has(playerName, TestModes.RENAME_ITEM)
                     || TestModes.has(playerName, TestModes.RENAME_EFFECT)
-                    || TestModes.has(playerName, TestModes.RENAME_VEHICLE);
+                    || TestModes.has(playerName, TestModes.RENAME_VEHICLE)
+                    || TestModes.has(playerName, TestModes.RENAME_NESTED_ITEM)
+                    || TestModes.has(playerName, TestModes.REMOVED_KEY);
             if (rename) {
                 Path path = file.toPath();
                 CompoundTag root = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
@@ -39,6 +46,12 @@ public final class SaveMutator {
                 if (TestModes.has(playerName, TestModes.RENAME_VEHICLE)) {
                     renameVehicle(playerName, root);
                 }
+                if (TestModes.has(playerName, TestModes.RENAME_NESTED_ITEM)) {
+                    renameNestedItem(playerName, root);
+                }
+                if (TestModes.has(playerName, TestModes.REMOVED_KEY)) {
+                    addRemovedKey(playerName, root);
+                }
                 NbtIo.writeCompressed(root, path);
             }
             if (TestModes.has(playerName, TestModes.TRUNCATE) || TestModes.has(playerName, TestModes.TRUNCATE_BOTH)) {
@@ -49,6 +62,9 @@ public final class SaveMutator {
             }
         } catch (IOException e) {
             throw new IllegalStateException("pdrtest: cannot change " + file, e);
+        }
+        if (TestModes.has(playerName, TestModes.REINSTALL_ITEM)) {
+            reinstallItem();
         }
     }
 
@@ -69,6 +85,53 @@ public final class SaveMutator {
             }
         }
         LOGGER.warn("{}{} has no item in slot 17", TestModes.LOG_PREFIX, playerName);
+    }
+
+    private static void renameNestedItem(String playerName, CompoundTag root) {
+        ListTag inventory = root.getListOrEmpty("Inventory");
+        for (int i = 0; i < inventory.size(); i++) {
+            CompoundTag entry = inventory.getCompoundOrEmpty(i);
+            if (entry.getByteOr("Slot", (byte) -1) == TestModes.INVENTORY_SLOT) {
+                CompoundTag item = entry.getCompoundOrEmpty("components")
+                        .getListOrEmpty("minecraft:container")
+                        .getCompoundOrEmpty(0)
+                        .getCompoundOrEmpty("item");
+                String before = item.getStringOr("id", "");
+                if (before.isEmpty()) {
+                    break;
+                }
+                item.putString("id", TestModes.REMOVED_ITEM);
+                LOGGER.info(
+                        "{}renamed the first item inside slot 17 of {} from {} to {}",
+                        TestModes.LOG_PREFIX,
+                        playerName,
+                        before,
+                        TestModes.REMOVED_ITEM);
+                return;
+            }
+        }
+        LOGGER.warn("{}{} has no container with an item in slot 17", TestModes.LOG_PREFIX, playerName);
+    }
+
+    private static void addRemovedKey(String playerName, CompoundTag root) {
+        CompoundTag holder = root;
+        if (!TestModes.modDataKey.isEmpty()) {
+            holder = root.getCompoundOrEmpty(TestModes.modDataKey);
+            root.put(TestModes.modDataKey, holder);
+        }
+        holder.putInt(TestModes.REMOVED_DATA, 42);
+        LOGGER.info("{}added {} to the data of {}", TestModes.LOG_PREFIX, TestModes.REMOVED_DATA, playerName);
+    }
+
+    private static void reinstallItem() {
+        Identifier brick = BuiltInRegistries.ITEM.getKey(Items.BRICK);
+        Identifier removed = Identifier.tryParse(TestModes.REMOVED_ITEM);
+        ItemReinstaller.alias(
+                BuiltInRegistries.ITEM,
+                brick,
+                removed,
+                ResourceKey.create(Registries.ITEM, brick),
+                ResourceKey.create(Registries.ITEM, removed));
     }
 
     private static void renameEffects(String playerName, CompoundTag root) {

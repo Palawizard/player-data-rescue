@@ -30,6 +30,7 @@ public final class PdrTestNeoForge {
         ATTACHMENTS.register(modBus);
         NeoForge.EVENT_BUS.addListener(PdrTestNeoForge::onSave);
         NeoForge.EVENT_BUS.addListener(PdrTestNeoForge::onLogin);
+        TestModes.modDataKey = "neoforge:attachments";
         LOGGER.info("{}loaded on neoforge 26.3", TestModes.LOG_PREFIX);
     }
 

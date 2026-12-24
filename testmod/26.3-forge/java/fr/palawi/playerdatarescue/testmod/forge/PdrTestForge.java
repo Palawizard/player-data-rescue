@@ -18,6 +18,7 @@ public final class PdrTestForge {
         AttachCapabilitiesEvent.Entities.BUS.addListener(PdrTestForge::attach);
         PlayerEvent.SaveToFile.BUS.addListener(PdrTestForge::onSave);
         PlayerEvent.PlayerLoggedInEvent.BUS.addListener(PdrTestForge::onLogin);
+        TestModes.modDataKey = "ForgeCaps";
         LOGGER.info("{}loaded on forge 26.3", TestModes.LOG_PREFIX);
     }
 
